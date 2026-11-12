@@ -212,6 +212,13 @@ func runAIJob(job aiJob) aiJobResult {
 	ctx, cancel := context.WithTimeout(context.Background(), aiTimeout)
 	defer cancel()
 
+	database := openDB()
+	defer closeDB(database)
+	// The rows that exist before the harness runs. The prompt tells it not to
+	// create the task itself, but a harness that runs `tsk add` anyway must not
+	// leave two rows behind: the row it already made is reused.
+	known := knownTaskIDs(database)
+
 	spec, _, err := aiRun(ctx, ai.Request{
 		Harness:  job.Harness,
 		Model:    job.Model,
@@ -234,8 +241,11 @@ func runAIJob(job aiJob) aiJobResult {
 		return aiJobResult{Spec: &spec, Err: err}
 	}
 
-	database := openDB()
-	defer closeDB(database)
+	if made := taskCreatedByHarness(database, spec, known); made != nil {
+		focusPane(job)
+		_ = aiNotify(job.Notify, "tsk: "+made.Title, "#"+strconv.FormatInt(made.ID, 10)+" "+made.ProjectName)
+		return aiJobResult{Spec: &spec, Task: made, DurationMS: time.Since(start).Milliseconds()}
+	}
 	task, err := database.CreateTaskWithPath(
 		spec.Project, spec.Title, spec.Description, spec.Assignee,
 		spec.Priority, job.Status, spec.Estimate, spec.Tags, job.Path,
@@ -247,6 +257,38 @@ func runAIJob(job aiJob) aiJobResult {
 	focusPane(job)
 	_ = aiNotify(job.Notify, "tsk: "+spec.Title, "#"+strconv.FormatInt(task.ID, 10)+" "+task.ProjectName)
 	return aiJobResult{Spec: &spec, Task: task, DurationMS: time.Since(start).Milliseconds()}
+}
+
+// knownTaskIDs snapshots the tasks that exist before the run, so the worker can
+// tell its own row apart from one the harness made. A failed snapshot is not
+// fatal: an empty set only means the guard has nothing to compare against.
+func knownTaskIDs(database *db.DB) map[int64]bool {
+	ids := map[int64]bool{}
+	tasks, err := database.ListTasks("", "", "")
+	if err != nil {
+		return ids
+	}
+	for _, task := range tasks {
+		ids[task.ID] = true
+	}
+	return ids
+}
+
+// taskCreatedByHarness returns the task the harness created itself during this
+// run: a row of the spec's project and title that was not in the snapshot. A
+// lookup failure is not fatal either; the insert then reports its own error.
+func taskCreatedByHarness(database *db.DB, spec ai.Spec, known map[int64]bool) *model.Task {
+	tasks, err := database.ListTasks(spec.Project, "", "")
+	if err != nil {
+		return nil
+	}
+	for i := range tasks {
+		if known[tasks[i].ID] || tasks[i].Title != spec.Title {
+			continue
+		}
+		return &tasks[i]
+	}
+	return nil
 }
 
 // cmdAIWorker is the hidden worker behind a background run. It reads the job

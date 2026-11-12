@@ -49,7 +49,11 @@ Working directory: {{workdir}}
    paths and acceptance criteria, in the same language as the request. An empty
    description is a failure.
 5. Tags: reuse tags from the list; add a new one only when none fits.
-6. Reply with ONE JSON object and nothing else:
+6. Never write to tsk. The task is created from your JSON reply, so running
+   tsk add, tsk update, tsk move, tsk done, tsk cancel or tsk comment creates a
+   duplicate row or edits the wrong task. Read-only tsk list and tsk show are
+   not needed either: the state is below.
+7. Reply with ONE JSON object and nothing else:
 
 {"title":"...","project":"...","assignee":"@name","description":"...","tags":["..."],"priority":0,"estimate":0}
 

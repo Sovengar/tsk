@@ -134,3 +134,11 @@ func TestDefaultPromptCarriesTheContract(t *testing.T) {
 		}
 	}
 }
+
+// One run may not leave two rows behind: the prompt must forbid the write
+// commands, because tsk creates the task from the JSON reply.
+func TestDefaultForbidsWritingToTsk(t *testing.T) {
+	if !strings.Contains(Default, "Never write to tsk") {
+		t.Fatal("the default prompt must forbid the tsk write commands")
+	}
+}

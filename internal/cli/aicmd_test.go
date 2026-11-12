@@ -529,6 +529,88 @@ func TestWorkerCreatesTheTask(t *testing.T) {
 	}
 }
 
+// The prompt forbids writing to tsk, but a harness that runs `tsk add` anyway
+// must not leave a second row behind: the worker reuses the task it made.
+func TestWorkerReusesTheTaskTheHarnessCreated(t *testing.T) {
+	withTempDB(t)
+	seed(t, "voice-gate")
+	s := stub(t)
+	s.run = func(context.Context, ai.Request) (ai.Spec, string, error) {
+		database := openDB()
+		defer closeDB(database)
+		if _, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "@sovengar", 0, "", 0, nil); err != nil {
+			t.Fatalf("harness add: %v", err)
+		}
+		return ai.Spec{Title: "Resume voice-gate", Project: "voice-gate", Description: "d"}, "raw", nil
+	}
+
+	jobPath := writeJobFixture(t, aiJob{
+		Prompt:          "p",
+		Harness:         "pi",
+		Notify:          true,
+		Projects:        []string{"voice-gate"},
+		Assignees:       []string{"@sovengar"},
+		DefaultAssignee: "@sovengar",
+	})
+
+	out, code := run(t, "__ai-worker", "--job", jobPath)
+	if code != 0 {
+		t.Fatalf("exit = %d: %s", code, out)
+	}
+	database := openDB()
+	defer closeDB(database)
+	tasks, err := database.ListTasks("voice-gate", "", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tasks) != 1 {
+		t.Fatalf("tasks = %d, want 1 (the row the harness made)", len(tasks))
+	}
+}
+
+// A task of the same title created before the run is not the harness's work, so
+// the worker still inserts its own row.
+// A task of the same title that existed before the run is not the harness's
+// work, so the guard ignores it and the worker inserts its own row.
+func TestTaskCreatedByHarnessIgnoresKnownRows(t *testing.T) {
+	withTempDB(t)
+	seed(t, "voice-gate")
+	database := openDB()
+	defer closeDB(database)
+	made, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "@sovengar", 0, "", 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := ai.Spec{Title: "Resume voice-gate", Project: "voice-gate"}
+
+	if got := taskCreatedByHarness(database, spec, map[int64]bool{made.ID: true}); got != nil {
+		t.Fatalf("got task %d, want nil (the row was there before the run)", got.ID)
+	}
+	got := taskCreatedByHarness(database, spec, map[int64]bool{})
+	if got == nil || got.ID != made.ID {
+		t.Fatalf("got %v, want the task made during the run", got)
+	}
+	other := ai.Spec{Title: "Something else", Project: "voice-gate"}
+	if got := taskCreatedByHarness(database, other, map[int64]bool{}); got != nil {
+		t.Fatalf("got task %d, want nil (different title)", got.ID)
+	}
+}
+
+// A failed lookup never hides the insert: the helpers report no match and the
+// caller creates the task, which then reports its own error.
+func TestTaskCreatedByHarnessSurvivesAFailedLookup(t *testing.T) {
+	withTempDB(t)
+	database := openDB()
+	closeDB(database)
+	if ids := knownTaskIDs(database); len(ids) != 0 {
+		t.Fatalf("known = %v, want an empty set on a closed database", ids)
+	}
+	spec := ai.Spec{Title: "Resume voice-gate", Project: "voice-gate"}
+	if got := taskCreatedByHarness(database, spec, map[int64]bool{}); got != nil {
+		t.Fatalf("got %v, want nil on a closed database", got)
+	}
+}
+
 func TestWorkerRequiresTheJobFlag(t *testing.T) {
 	_, errOut, code := runAIErr(t, "__ai-worker")
 	if code != 1 || !strings.Contains(errOut, "usage") {
