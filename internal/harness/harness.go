@@ -16,6 +16,7 @@ import (
 
 	"github.com/sovengar/agentbridge"
 
+	"tsk/internal/ai"
 	"tsk/internal/config"
 	"tsk/internal/model"
 )
@@ -304,6 +305,10 @@ func ExecuteWithOptions(cfg config.Config, task model.Task, statuses []string, h
 	if thinking == "" {
 		thinking = handoff.Thinking
 	}
+	// modelName may be a model category from the operator's Pi catalog
+	// (`dumb`, `free`, `smart`, ...). Pi rejects the alias on --model, so map it
+	// to the physical provider/model id before the command sees it.
+	modelName, thinking = ai.ResolveModel(modelName, thinking)
 	sessionID := fmt.Sprintf("tsk-%s-%d", task.ProjectName, task.ID)
 	workingDir := resolveWorkingDir(cfg, handoff, task.Path, task.ProjectPath)
 	container := ContainerName(task, workingDir)
