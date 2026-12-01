@@ -14,6 +14,11 @@ import (
 // column header.
 const listFixedRows = 6
 
+// listProjectsRows is the height the projects line adds to the List box: the
+// line itself and its separator. It is kept apart from listFixedRows because
+// the Gantt shares that constant and does not paint the projects line.
+const listProjectsRows = 2
+
 // filterHeaderRows is the height of the filter header shared by the
 // views: the filter bar and its separator.
 const filterHeaderRows = 2
@@ -117,8 +122,10 @@ func (m *Model) renderList(maxHeight int) string {
 	pageStart, pageEnd := m.pageBounds()
 
 	// Only the current page is painted, trimmed to the available height if it
-	// does not fit whole. The arithmetic lives in listWindowForHeight.
-	start, end := listWindowForHeight(pageStart, pageEnd, m.cursor, maxHeight)
+	// does not fit whole. The arithmetic lives in listWindowForHeight, which
+	// only knows the fixed rows of the box: the projects line is discounted
+	// here, before handing it the height.
+	start, end := listWindowForHeight(pageStart, pageEnd, m.cursor, maxHeight-listProjectsRows)
 
 	// Tasks
 	taskLines := []string{}
@@ -147,6 +154,8 @@ func (m *Model) renderList(maxHeight int) string {
 	}
 
 	content := lipgloss.JoinVertical(lipgloss.Left,
+		m.renderProjectsLine(m.filterProject),
+		sep,
 		m.renderFilterHeader(innerW),
 		headerLine,
 		sep,

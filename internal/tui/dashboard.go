@@ -33,26 +33,7 @@ func (m *Model) renderDashboard(maxHeight int) string {
 	colLines = max(colLines, 3)
 
 	// Projects line with selection indicator
-	list := m.dashProjectList()
-	projParts := []string{}
-	for i, p := range list {
-		count := dashProjectTasks(m.tasks, p.Name)
-		if i == m.dashProjectIdx {
-			projParts = append(projParts, styleSelected.Render(fmt.Sprintf("[%s(%d)]", p.Name, count)))
-		} else {
-			projParts = append(projParts, fmt.Sprintf("%s(%d)", p.Name, count))
-		}
-	}
-	label := "Projects: "
-	if m.showArchived {
-		label = "Archived: "
-	}
-	projectsLine := label
-	if len(projParts) == 0 {
-		projectsLine += styleDim.Render("(none)")
-	} else {
-		projectsLine += strings.Join(projParts, "  ")
-	}
+	projectsLine := m.renderProjectsLine(m.dashSelectedProjectName())
 
 	// Separator
 	sep := styleSep.Render(strings.Repeat("─", w-4))
@@ -167,4 +148,43 @@ func (m *Model) renderDashboard(maxHeight int) string {
 		content,
 		w,
 	)
+}
+
+// renderProjectsLine draws the project list with the active tasks of each one
+// and the selected project between brackets. It is the header shared by the
+// Dashboard and the List: both show the same projects, the same counts and the
+// same marker, so the selection reads the same in either view.
+//
+// selected is the name of the project to highlight. An empty name (no project
+// selected, or the "all" filter) leaves every project unmarked instead of
+// inventing a selection the view does not have.
+func (m *Model) renderProjectsLine(selected string) string {
+	label := "Projects: "
+	if m.showArchived {
+		label = "Archived: "
+	}
+
+	parts := make([]string, 0, len(m.dashProjectList()))
+	for _, p := range m.dashProjectList() {
+		count := dashProjectTasks(m.tasks, p.Name)
+		if p.Name == selected {
+			parts = append(parts, styleSelected.Render(fmt.Sprintf("[%s(%d)]", p.Name, count)))
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s(%d)", p.Name, count))
+	}
+
+	if len(parts) == 0 {
+		return label + styleDim.Render("(none)")
+	}
+	return label + strings.Join(parts, "  ")
+}
+
+// dashSelectedProjectName returns the name of the project selected in the
+// Dashboard, or "" when there is none.
+func (m *Model) dashSelectedProjectName() string {
+	if p := m.selectedDashProject(); p != nil {
+		return p.Name
+	}
+	return ""
 }

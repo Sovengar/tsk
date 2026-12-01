@@ -32,7 +32,7 @@ Concise feature inventory of tsk. Details live in `../README.md`.
 ## TUI views
 
 - **Dashboard** — project overview with status counts, team workload, active tasks; triggered by `4`.
-- **List** — paginated task table with columns (`Prio`, status, assignee, title, tags); the title column stretches to the terminal width and tags drop first when space runs out. No description column (it lives in the detail). Two groups: `backlog` tasks always show last and every other status first, and inside each group tasks go by priority (high to low); triggered by `1`.
+- **List** — projects line on top: every project with its active task count and the project selected in the Project filter between brackets (like `[api(3)]`), or none bracketed with the all filter; it is the same line as the Dashboard, with the `Archived:` label under the archived toggle. Then a paginated task table with columns (`Prio`, status, assignee, title, tags); the title column stretches to the terminal width and tags drop first when space runs out. No description column (it lives in the detail). Two groups: `backlog` tasks always show last and every other status first, and inside each group tasks go by priority (high to low); triggered by `1`.
 - **Kanban** — board with one column per workflow state; a state with no tasks is hidden (the default `all active` filter hides `done` and `cancelled`), and a status strip above the board lists every state with its **real** task count (the status filter does not zero it) and marks the hidden ones as `(hidden)`; triggered by `2`.
 - **Gantt** — capacity projection per person on business days, respecting off-days; triggered by `3`.
 
