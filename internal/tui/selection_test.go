@@ -692,9 +692,12 @@ func TestClampDashProjectIdx(t *testing.T) {
 		want  int
 	}{
 		{"within range", func(m *Model) { m.dashProjectIdx = 1 }, 1},
-		{"too high", func(m *Model) { m.dashProjectIdx = 99 }, 1},
+		// The valid range ends at the "All" entry, one past the last project.
+		{"on the All entry", func(m *Model) { m.dashProjectIdx = 2 }, 2},
+		{"too high", func(m *Model) { m.dashProjectIdx = 99 }, 2},
 		{"negative", func(m *Model) { m.dashProjectIdx = -5 }, 0},
 		{"no projects", func(m *Model) { m.projects = nil; m.dashProjectIdx = 3 }, 0},
+		{"no projects leaves the All entry alone", func(m *Model) { m.projects = nil; m.dashProjectIdx = 0 }, 0},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

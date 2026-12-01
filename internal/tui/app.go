@@ -818,10 +818,10 @@ func (m Model) handleKey(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 func (m Model) handleDashboardKey(key string) (tea.Model, tea.Cmd) {
 	switch key {
 	case "tab", "j", "down":
-		// Cycle through visible projects
-		m.dashProjectIdx = cycleIndex(m.dashProjectIdx, len(m.dashProjectList()), 1)
+		// Cycle through visible projects and the "All" entry
+		m.dashProjectIdx = cycleIndex(m.dashProjectIdx, dashSelectionSize(len(m.dashProjectList()), m.showArchived), 1)
 	case "shift+tab", "k", "up":
-		m.dashProjectIdx = cycleIndex(m.dashProjectIdx, len(m.dashProjectList()), -1)
+		m.dashProjectIdx = cycleIndex(m.dashProjectIdx, dashSelectionSize(len(m.dashProjectList()), m.showArchived), -1)
 	case "i":
 		// New project: the Dashboard holds the global config
 		return m, m.openProjectModal(false)

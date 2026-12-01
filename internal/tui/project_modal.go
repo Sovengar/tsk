@@ -34,9 +34,10 @@ func (m *Model) selectedDashProject() *model.Project {
 	return nil
 }
 
-// clampDashProjectIdx keeps the selection index inside the visible list.
+// clampDashProjectIdx keeps the selection index inside the visible list. The
+// range includes the "All" entry, which sits one past the last project.
 func (m *Model) clampDashProjectIdx() {
-	m.dashProjectIdx = clampTo(m.dashProjectIdx, len(m.dashProjectList()))
+	m.dashProjectIdx = clampTo(m.dashProjectIdx, dashSelectionSize(len(m.dashProjectList()), m.showArchived))
 }
 
 // selectProjectByName selects a project and adjusts the view (active or

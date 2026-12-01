@@ -564,6 +564,21 @@ func dashProjectTasks(tasks []model.Task, project string) int {
 	return n
 }
 
+// dashBarWidth is how many columns the bar of a status takes: its count
+// scaled to the room, with one column for any status that has tasks and the
+// full room for the largest one.
+//
+// The bar used to be one dot per task, so a status with 95 tasks painted 95
+// columns: it blew up the left column, pushed the Active panel right and cut
+// its titles again. The dots are a relative size, not a count -- the count is
+// already printed next to them.
+func dashBarWidth(count, largest, room int) int {
+	if count < 1 || largest < 1 || room < 1 {
+		return 0
+	}
+	return max(count*room/largest, 1)
+}
+
 // dashStatusCounts splits tasks by status and returns the three totals that
 // the Overview shows.
 //
@@ -615,11 +630,163 @@ func dashRowsAvailable(colLines, used, headerRows int) int {
 	return max(colLines-used-headerRows, 0)
 }
 
-// dashColumnWidths splits the inner width into two equal columns with a gap
-// of 1 column in between.
-func dashColumnWidths(innerW int) (left, right int) {
-	half := innerW/2 - 1
-	return half, half
+// The width of the Dashboard's columns.
+//
+// The left one is sized by what it needs and bounded on both sides: a floor so
+// that it does not collapse, and a cap that leaves the Active panel its own
+// minimum. The right one takes whatever is left.
+const (
+	dashMinLeftWidth   = 20
+	dashMinRightWidth  = 20
+	dashColumnGap      = 1
+	dashMinColumnWidth = 1
+)
+
+// dashColumnWidthsFor splits the inner width between the two columns by what
+// the left one needs, instead of in halves.
+//
+// The Overview and the Team Workload are numbers and short names: half of a
+// wide terminal leaves them mostly empty while the Active panel cuts the
+// titles. Sizing the left one to its longest line gives that room back to the
+// titles.
+//
+// left = max(leftNeeded, floor), then capped so that the right column keeps
+// its minimum and the gap fits. right takes the rest. Both end positive for
+// any innerW, so that no column is left without room.
+func dashColumnWidthsFor(innerW, leftNeeded int) (left, right int) {
+	left = max(leftNeeded, dashMinLeftWidth)
+	left = min(left, max(innerW-dashMinRightWidth-dashColumnGap, dashMinColumnWidth))
+	left = min(left, max(innerW-dashColumnGap-dashMinColumnWidth, dashMinColumnWidth))
+	right = max(innerW-left-dashColumnGap, dashMinColumnWidth)
+	return left, right
+}
+
+// widestLine is the display width of the longest line of a block. It measures
+// screen columns, so the colored headers count for what they occupy.
+func widestLine(s string) int {
+	w := 0
+	for _, line := range strings.Split(s, "\n") {
+		w = max(w, ansi.StringWidth(line))
+	}
+	return w
+}
+
+// dashActiveTasks are the tasks the Active panel draws: the ones that are not
+// closed, in the order they arrive. An empty project means every project.
+func dashActiveTasks(tasks []model.Task, project string) []model.Task {
+	result := make([]model.Task, 0, len(tasks))
+	for _, t := range tasks {
+		if project != "" && t.ProjectName != project {
+			continue
+		}
+		if !t.IsActive() {
+			continue
+		}
+		result = append(result, t)
+	}
+	return result
+}
+
+// The columns of the Active panel that are not the title.
+//
+// dashActiveFixedCols is what a row spends around the title, the assignee and
+// the project name: the two spaces of the left margin, the 4 of the id, the
+// two separators, the priority character and its space, and the space before
+// the assignee.
+const (
+	dashActiveFixedCols = 11
+	dashAssigneeMaxCols = 12
+	dashProjectMaxCols  = 10
+	dashActiveMinTitle  = 8
+)
+
+// dashRowColumns measures the non-title columns of the Active panel over the
+// rows that are going to be drawn.
+//
+// A fixed reservation would waste the room of the title: the assignee is "Me"
+// in most of the rows, and the project name disappears when the panel shows a
+// single project, where it would repeat the same word on every line.
+func dashRowColumns(tasks []model.Task, withProject bool) (assigneeW, projectW int) {
+	for _, t := range tasks {
+		assigneeW = max(assigneeW, ansi.StringWidth(t.Assignee))
+		if withProject {
+			projectW = max(projectW, ansi.StringWidth(t.ProjectName))
+		}
+	}
+	assigneeW = min(assigneeW, dashAssigneeMaxCols)
+	projectW = min(projectW, dashProjectMaxCols)
+	return assigneeW, projectW
+}
+
+// dashActiveTitleWidth is what is left for the title once the other columns
+// took their part of the row, with a floor so that a title is still readable
+// on a narrow terminal.
+func dashActiveTitleWidth(colW, assigneeW, projectW int) int {
+	used := dashActiveFixedCols + assigneeW
+	if projectW > 0 {
+		used += projectW + 1 // the project name and its separator
+	}
+	return max(colW-used, dashActiveMinTitle)
+}
+
+// dashActiveRow is one line of the Active panel.
+//
+// projectW at 0 drops the project column: the panel is filtered to one project
+// and the column would say the same thing on every row.
+//
+// titleW is what the longest title of the panel takes, not the free width of
+// the column: padding the title up to the column's edge would push the
+// assignee to the far right of the terminal, far away from the task it
+// belongs to. The trailing spaces of the last column are dropped for the same
+// reason.
+func dashActiveRow(t model.Task, titleW, assigneeW, projectW int) string {
+	line := fmt.Sprintf("  %4d  %s ", t.ID, priorityChar(t.Priority))
+	if projectW > 0 {
+		line += cellWidth(t.ProjectName, projectW) + " "
+	}
+	return strings.TrimRight(line+cellWidth(t.Title, titleW)+" "+cellWidth(t.Assignee, assigneeW), " ")
+}
+
+// dashTitleWidth is how wide the title column is drawn: as wide as the longest
+// title that fits in the panel, so the column behind it sits right next to the
+// text instead of at the edge of the box.
+func dashTitleWidth(tasks []model.Task, colW, assigneeW, projectW int) int {
+	limit := dashActiveTitleWidth(colW, assigneeW, projectW)
+	widest := 0
+	for _, t := range tasks {
+		widest = max(widest, ansi.StringWidth(t.Title))
+	}
+	return min(widest, limit)
+}
+
+// dashAllName is the label of the Dashboard's virtual entry that selects every
+// project at once. It is not a project: it has no row in the list, and the
+// actions that need one (edit, archive) do nothing while it is selected.
+const dashAllName = "All"
+
+// dashSelectionSize is how many positions the Dashboard's picker cycles
+// through: the visible projects plus the "All" entry.
+//
+// The archived view has no "All": it counts the archived projects, and "every
+// project" there would mean something the picker cannot show.
+func dashSelectionSize(projects int, archived bool) int {
+	if archived {
+		return projects
+	}
+	return projects + 1
+}
+
+// dashAllSelected says whether the picker sits on the "All" entry, which is
+// the position right after the last project.
+func dashAllSelected(idx, projects int, archived bool) bool {
+	return !archived && idx == projects
+}
+
+// projectsLineAllSelected says whether the projects line is showing every
+// project. The Dashboard names its entry; the List passes the project filter,
+// and there an empty one is "all".
+func projectsLineAllSelected(selected string) bool {
+	return selected == "" || selected == dashAllName
 }
 
 // previewBudgetFor are the description lines that fit without pushing the

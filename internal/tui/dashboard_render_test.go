@@ -86,17 +86,21 @@ func TestDashTotalCountsEveryTask(t *testing.T) {
 	}
 }
 
-// On the projects line, the selected one goes between brackets and
-// highlighted. With "all" selected none is between brackets, and with a
-// project chosen, exactly that one.
+// On the projects line, the selected entry goes between brackets and
+// highlighted. With "all" selected that entry is the "All" one, and with a
+// project chosen, exactly that project.
 //
 // The brackets are what distinguish the condition from its negated version:
 // marking all or none leaves the names on screen the same, so a test that
 // looked for "api(" would not notice it.
 func TestDashSelectedProjectIsBracketed(t *testing.T) {
 	allSelected := newDashModel(t, "")
-	if n := countBracketed(dashRender(t, allSelected)); n != 0 {
-		t.Errorf("with \"all\" selected there are %d bracketed projects, want 0", n)
+	allOut := dashRender(t, allSelected)
+	if n := countBracketed(allOut); n != 1 {
+		t.Errorf("with \"all\" selected there are %d bracketed projects, want 1:\n%s", n, allOut)
+	}
+	if !strings.Contains(allOut, "["+dashAllName+"(") {
+		t.Errorf("with \"all\" selected the bracketed entry is not the All one:\n%s", allOut)
 	}
 
 	m := newDashModel(t, "api")
@@ -109,6 +113,9 @@ func TestDashSelectedProjectIsBracketed(t *testing.T) {
 	}
 	if strings.Contains(out, "[web(") {
 		t.Errorf("a project that was not selected appeared bracketed:\n%s", out)
+	}
+	if strings.Contains(out, "["+dashAllName+"(") {
+		t.Errorf("the All entry appeared bracketed with a project selected:\n%s", out)
 	}
 }
 

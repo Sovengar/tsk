@@ -43,16 +43,20 @@ func TestListShowsProjectsLine(t *testing.T) {
 	}
 }
 
-// The highlighted project of the List is the one of its filter, and with the
-// "all" filter none is highlighted.
+// The highlighted entry of the List is the one of its filter, and with the
+// "all" filter that entry is the "All" one.
 func TestListBracketsFilteredProject(t *testing.T) {
 	m := newTestModel(t)
 	m.filterStatus = ""
 
 	m.filterProject = ""
 	m.invalidateFilterCache()
-	if n := countBracketed(listRender(t, m)); n != 0 {
-		t.Errorf("with the \"all\" filter there are %d bracketed projects, want 0", n)
+	allOut := listRender(t, m)
+	if n := countBracketed(allOut); n != 1 {
+		t.Errorf("with the \"all\" filter there are %d bracketed projects, want 1:\n%s", n, allOut)
+	}
+	if !strings.Contains(allOut, "["+dashAllName+"(") {
+		t.Errorf("with the \"all\" filter the bracketed entry is not the All one:\n%s", allOut)
 	}
 
 	m.filterProject = "api"

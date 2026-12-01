@@ -36,9 +36,11 @@ func TestShiftTabCyclesDashboardProjectsBackwards(t *testing.T) {
 		t.Fatalf("the fixture left %d projects", len(m.dashProjectList()))
 	}
 
+	// Backwards from the first project lands on the "All" entry, which sits
+	// one position after the last project.
 	m, _ = press(m, "shift+tab")
-	if m.dashProjectIdx != len(m.dashProjectList())-1 {
-		t.Errorf("shift+tab from 0 = %d, want the last one", m.dashProjectIdx)
+	if m.dashProjectIdx != len(m.dashProjectList()) {
+		t.Errorf("shift+tab from 0 = %d, want the All entry (%d)", m.dashProjectIdx, len(m.dashProjectList()))
 	}
 	m, _ = press(m, "tab")
 	if m.dashProjectIdx != 0 {

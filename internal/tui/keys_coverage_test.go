@@ -42,10 +42,12 @@ func TestDashboardKeys(t *testing.T) {
 			t.Fatalf("the fixture left %d projects visible", len(m.dashProjectList()))
 		}
 
+		// The "All" entry is one past the last project, so backwards from the
+		// first one lands there and not on the last project.
 		up, _ := pressKeys(t, m, "k")
-		if up.dashProjectIdx != len(m.dashProjectList())-1 {
-			t.Errorf("k from 0 left the index at %d, want the last (%d)",
-				up.dashProjectIdx, len(m.dashProjectList())-1)
+		if up.dashProjectIdx != len(m.dashProjectList()) {
+			t.Errorf("k from 0 left the index at %d, want the All entry (%d)",
+				up.dashProjectIdx, len(m.dashProjectList()))
 		}
 
 		down, _ := pressKeys(t, up, "j")

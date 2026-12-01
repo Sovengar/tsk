@@ -24,6 +24,12 @@ const dashStatusLabelWidth = 14
 // dashboardActiveHeader is the number of lines the Active header takes.
 const dashboardActiveHeader = 2
 
+// dashBarRoom is the widest the bars of the Overview can get. It is a fixed
+// room and not the free width of the column: the column is sized by its
+// longest line, so a bar that grew with the count would size the column and
+// take the width away from the task titles.
+const dashBarRoom = 20
+
 // renderDashboard renders the Dashboard view within the available height.
 func (m *Model) renderDashboard(maxHeight int) string {
 	w := m.width
@@ -55,6 +61,14 @@ func (m *Model) renderDashboard(maxHeight int) string {
 
 	// Build status bars from project workflows
 	statusOrder := m.mergedWorkflow()
+
+	// The largest count is the one that fills the room; the rest are drawn
+	// against it.
+	largest := 0
+	for _, status := range statusOrder {
+		largest = max(largest, byStatus[status])
+	}
+
 	for _, status := range statusOrder {
 		// The count comes out of a map of counters, so it cannot be
 		// negative: the comparison against zero has no other possible side.
@@ -62,7 +76,7 @@ func (m *Model) renderDashboard(maxHeight int) string {
 		if count == 0 {
 			continue
 		}
-		bar := strings.Repeat("░", count)
+		bar := strings.Repeat("░", dashBarWidth(count, largest, dashBarRoom))
 		// min instead of comparing lengths: at exactly 14 the truncation does
 		// nothing, so the comparison was another equivalent mutant.
 		label := status[:min(len(status), dashStatusLabelWidth)]
@@ -96,36 +110,35 @@ func (m *Model) renderDashboard(maxHeight int) string {
 
 	team := strings.Join(teamLines, "\n")
 
+	// Left column: Overview and Team Workload stacked. Its width comes out of
+	// what it really needs, so the Active panel keeps the rest.
+	leftBlock := lipgloss.JoinVertical(lipgloss.Left, overview, team)
+	innerW := w - 2 // interior width for the content inside the border
+	leftW, rightW := dashColumnWidthsFor(innerW, widestLine(leftBlock))
+
 	// Active tasks panel
 	activeLines := []string{}
 	activeLines = append(activeLines, styleColumnHeader.Render("Active"))
 	activeLines = append(activeLines, "")
 
 	activeBudget := dashRowsAvailable(colLines, 0, dashboardActiveHeader)
-	for _, t := range m.tasks {
-		if len(activeLines)-dashboardActiveHeader >= activeBudget {
-			break
-		}
-		if !t.IsActive() {
-			continue
-		}
-		if selectedProject != "" && t.ProjectName != selectedProject {
-			continue
-		}
-		prio := priorityChar(t.Priority)
-		activeLines = append(activeLines, fmt.Sprintf("  %d  %s %-20s %s", t.ID, prio, truncate(t.Title, 20), t.Assignee))
+	tasks := dashActiveTasks(m.tasks, selectedProject)
+	shown := tasks[:min(len(tasks), activeBudget)]
+
+	// The non-title columns are measured over the rows that are drawn, so a
+	// short assignee gives its room to the title.
+	assigneeW, projectW := dashRowColumns(shown, selectedProject == "")
+	titleW := dashTitleWidth(shown, rightW, assigneeW, projectW)
+	for _, t := range shown {
+		activeLines = append(activeLines, dashActiveRow(t, titleW, assigneeW, projectW))
 	}
 
 	active := strings.Join(activeLines, "\n")
 
-	// Layout: two columns
-	innerW := w - 2 // interior width for the content inside the border
-	leftW, rightW := dashColumnWidths(innerW)
-
 	// Truncate each column to its width before rendering it: if a line does
 	// not fit, lipgloss would wrap it and the box would grow beyond the
 	// calculated height, pushing the KeybindsBar off the screen.
-	leftContent := truncateLines(lipgloss.JoinVertical(lipgloss.Left, overview, team), leftW)
+	leftContent := truncateLines(leftBlock, leftW)
 	rightContent := truncateLines(active, rightW)
 
 	left := lipgloss.NewStyle().Width(leftW).Render(leftContent)
@@ -164,19 +177,24 @@ func (m *Model) renderProjectsLine(selected string) string {
 		label = "Archived: "
 	}
 
-	parts := make([]string, 0, len(m.dashProjectList()))
-	for _, p := range m.dashProjectList() {
-		count := dashProjectTasks(m.tasks, p.Name)
-		if p.Name == selected {
-			parts = append(parts, styleSelected.Render(fmt.Sprintf("[%s(%d)]", p.Name, count)))
-			continue
-		}
-		parts = append(parts, fmt.Sprintf("%s(%d)", p.Name, count))
-	}
-
-	if len(parts) == 0 {
+	list := m.dashProjectList()
+	if len(list) == 0 {
 		return label + styleDim.Render("(none)")
 	}
+
+	parts := make([]string, 0, len(list)+1)
+	for _, p := range list {
+		parts = append(parts, projectChip(fmt.Sprintf("%s(%d)", p.Name, dashProjectTasks(m.tasks, p.Name)), p.Name == selected))
+	}
+
+	// The "All" entry comes after the last project and counts every active
+	// task. It is selected when nothing narrower is, and the archived view has
+	// none: its tasks are not the whole set.
+	if !m.showArchived {
+		chip := fmt.Sprintf("%s(%d)", dashAllName, dashProjectTasks(m.tasks, ""))
+		parts = append(parts, projectChip(chip, projectsLineAllSelected(selected)))
+	}
+
 	return label + strings.Join(parts, "  ")
 }
 
@@ -186,5 +204,18 @@ func (m *Model) dashSelectedProjectName() string {
 	if p := m.selectedDashProject(); p != nil {
 		return p.Name
 	}
+	if dashAllSelected(m.dashProjectIdx, len(m.dashProjectList()), m.showArchived) {
+		return dashAllName
+	}
 	return ""
+}
+
+// projectChip is one entry of the projects line: between brackets and bold
+// when it is the selected one, plain otherwise. Both views draw it the same,
+// so the selection reads the same in either.
+func projectChip(text string, selected bool) string {
+	if selected {
+		return styleSelected.Render("[" + text + "]")
+	}
+	return text
 }
