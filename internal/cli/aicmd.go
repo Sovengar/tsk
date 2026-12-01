@@ -142,9 +142,11 @@ func cmdAddAI(args []string, load func() *db.DB) {
 		Notify:          cfg.AI.NotifyEnabled(),
 		Path:            path,
 		Status:          status,
-		DefaultAssignee: defaultAssignee,
 	}
 	job.Workdir, job.Projects, job.Assignees = aiState(database, project)
+	// An explicit --assignee becomes the fallback the spec inherits when the
+	// harness names nobody; it is still validated against the roster later.
+	job.DefaultAssignee = ai.NormalizeAssignee(assignee, aiprompt.DefaultAssignee, job.Assignees)
 	job.Container = cfg.AI.ContainerName()
 	job.Focus = cfg.AI.FocusEnabled()
 	job.Prompt = aiprompt.Render(body, aiprompt.Context{
@@ -153,7 +155,7 @@ func cmdAddAI(args []string, load func() *db.DB) {
 		Assignees:       job.Assignees,
 		Workdir:         job.Workdir,
 		ProjectHint:     project,
-		DefaultAssignee: defaultAssignee,
+		DefaultAssignee: job.DefaultAssignee,
 	})
 
 	if wait {

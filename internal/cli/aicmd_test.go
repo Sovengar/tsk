@@ -163,7 +163,7 @@ func TestAddAIWaitCreatesTheTask(t *testing.T) {
 	s.run = specRun(ai.Spec{
 		Title:       "Resume voice-gate",
 		Project:     "voice-gate",
-		Assignee:    "@sovengar",
+		Assignee:    "Me",
 		Description: "Read the recovery notes.",
 		Tags:        []string{"voice"},
 	})
@@ -474,26 +474,24 @@ func TestAddAINormalisesTheAssigneeFlag(t *testing.T) {
 	s := stub(t)
 	s.state = func() (string, error) { return dir, nil }
 
-	if out, code := run(t, "add", "--ai", "--assignee", "ana", "texto"); code != 0 {
-		t.Fatalf("exit = %d: %s", code, out)
-	}
-	job, err := readAIJob(s.spawned[0][1])
-	if err != nil {
-		t.Fatalf("job: %v", err)
-	}
-	if job.DefaultAssignee != "@ana" {
-		t.Fatalf("assignee = %q", job.DefaultAssignee)
-	}
-
-	if out, code := run(t, "add", "--ai", "--assignee", "@ana", "texto"); code != 0 {
-		t.Fatalf("exit = %d: %s", code, out)
-	}
-	job, err = readAIJob(s.spawned[1][1])
-	if err != nil {
-		t.Fatalf("job: %v", err)
-	}
-	if job.DefaultAssignee != "@ana" {
-		t.Fatalf("assignee = %q", job.DefaultAssignee)
+	// The roster uses bare names, so "Me" is kept and a legacy "@Me" is
+	// resolved to it. An unknown name is not rewritten: the spec validation
+	// rejects it later instead of silently inventing an assignee.
+	for i, tc := range []struct{ flag, want string }{
+		{"Me", "Me"},
+		{"@Me", "Me"},
+		{"ana", "ana"},
+	} {
+		if out, code := run(t, "add", "--ai", "--assignee", tc.flag, "texto"); code != 0 {
+			t.Fatalf("exit = %d: %s", code, out)
+		}
+		job, err := readAIJob(s.spawned[i][1])
+		if err != nil {
+			t.Fatalf("job: %v", err)
+		}
+		if job.DefaultAssignee != tc.want {
+			t.Fatalf("--assignee %s: assignee = %q, want %q", tc.flag, job.DefaultAssignee, tc.want)
+		}
 	}
 }
 
@@ -512,8 +510,8 @@ func TestWorkerCreatesTheTask(t *testing.T) {
 		Harness:         "pi",
 		Notify:          true,
 		Projects:        []string{"voice-gate"},
-		Assignees:       []string{"@sovengar"},
-		DefaultAssignee: "@sovengar",
+		Assignees:       []string{"Me"},
+		DefaultAssignee: "Me",
 	})
 
 	out, code := run(t, "__ai-worker", "--job", jobPath)
@@ -538,7 +536,7 @@ func TestWorkerReusesTheTaskTheHarnessCreated(t *testing.T) {
 	s.run = func(context.Context, ai.Request) (ai.Spec, string, error) {
 		database := openDB()
 		defer closeDB(database)
-		if _, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "@sovengar", 0, "", 0, nil); err != nil {
+		if _, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "Me", 0, "", 0, nil); err != nil {
 			t.Fatalf("harness add: %v", err)
 		}
 		return ai.Spec{Title: "Resume voice-gate", Project: "voice-gate", Description: "d"}, "raw", nil
@@ -549,8 +547,8 @@ func TestWorkerReusesTheTaskTheHarnessCreated(t *testing.T) {
 		Harness:         "pi",
 		Notify:          true,
 		Projects:        []string{"voice-gate"},
-		Assignees:       []string{"@sovengar"},
-		DefaultAssignee: "@sovengar",
+		Assignees:       []string{"Me"},
+		DefaultAssignee: "Me",
 	})
 
 	out, code := run(t, "__ai-worker", "--job", jobPath)
@@ -577,7 +575,7 @@ func TestTaskCreatedByHarnessIgnoresKnownRows(t *testing.T) {
 	seed(t, "voice-gate")
 	database := openDB()
 	defer closeDB(database)
-	made, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "@sovengar", 0, "", 0, nil)
+	made, err := database.CreateTaskFull("voice-gate", "Resume voice-gate", "", "Me", 0, "", 0, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

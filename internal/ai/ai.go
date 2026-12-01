@@ -120,13 +120,13 @@ func jsonObjects(output string) []string {
 	return found
 }
 
-// Validate checks a spec against the live state. It normalises the assignee
-// with a leading "@" and trims the title, so a harness that answers
-// "sovengar" or " title." still produces a usable task.
+// Validate checks a spec against the live state. It resolves the assignee
+// against the roster and trims the title, so a harness that answers
+// "@Me" or " title." still produces a usable task.
 func (s *Spec) Validate(v Validation) error {
 	s.Title = strings.TrimSpace(s.Title)
 	s.Project = strings.TrimSpace(s.Project)
-	s.Assignee = normalizeAssignee(strings.TrimSpace(s.Assignee), v.DefaultAssignee)
+	s.Assignee = NormalizeAssignee(s.Assignee, v.DefaultAssignee, v.Assignees)
 	s.Description = strings.TrimSpace(s.Description)
 
 	if s.Title == "" {
@@ -147,16 +147,28 @@ func (s *Spec) Validate(v Validation) error {
 	return nil
 }
 
-// normalizeAssignee applies the "@" prefix and the default assignee, mirroring
-// the interactive prompt: no name means DefaultAssignee.
-func normalizeAssignee(assignee, fallback string) string {
+// NormalizeAssignee resolves a name against the roster: an empty name becomes
+// the fallback, and a name that only matches with or without the leading "@"
+// takes the form the roster uses. Names are kept verbatim, so the roster entry
+// "Me" stays "Me" and a legacy "@ana" stays "@ana".
+func NormalizeAssignee(assignee, fallback string, known []string) string {
+	assignee = strings.TrimSpace(assignee)
 	if assignee == "" {
 		return fallback
 	}
-	if strings.HasPrefix(assignee, "@") {
+	if contains(known, assignee) {
 		return assignee
 	}
-	return "@" + assignee
+	if bare, ok := strings.CutPrefix(assignee, "@"); ok {
+		if contains(known, bare) {
+			return bare
+		}
+		return assignee
+	}
+	if contains(known, "@"+assignee) {
+		return "@" + assignee
+	}
+	return assignee
 }
 
 func contains(values []string, want string) bool {

@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-const validSpec = `{"title":"Resume voice-gate","project":"voice-gate","assignee":"@sovengar",` +
+const validSpec = `{"title":"Resume voice-gate","project":"voice-gate","assignee":"Me",` +
 	`"description":"Read the recovery notes.","tags":["voice"],"priority":2,"estimate":1}`
 
 func TestParseSpecReadsProseAndFence(t *testing.T) {
@@ -78,34 +78,53 @@ func TestValidateAcceptance(t *testing.T) {
 	spec := Spec{
 		Title:       "  Resume voice-gate  ",
 		Project:     " voice-gate ",
-		Assignee:    "sovengar",
+		Assignee:    " Me ",
 		Description: "  steps  ",
 	}
-	v := Validation{Projects: []string{"voice-gate"}, Assignees: []string{"@sovengar"}}
+	v := Validation{Projects: []string{"voice-gate"}, Assignees: []string{"Me"}}
 	if err := spec.Validate(v); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
 	if spec.Title != "Resume voice-gate" || spec.Project != "voice-gate" {
 		t.Fatalf("spec not trimmed: %+v", spec)
 	}
-	if spec.Assignee != "@sovengar" || spec.Description != "steps" {
+	if spec.Assignee != "Me" || spec.Description != "steps" {
 		t.Fatalf("spec not normalised: %+v", spec)
 	}
 }
 
 func TestValidateAppliesTheDefaultAssignee(t *testing.T) {
 	spec := Spec{Title: "T", Project: "p", Description: "d"}
-	v := Validation{Projects: []string{"p"}, Assignees: []string{"@sovengar"}, DefaultAssignee: "@sovengar"}
+	v := Validation{Projects: []string{"p"}, Assignees: []string{"Me"}, DefaultAssignee: "Me"}
 	if err := spec.Validate(v); err != nil {
 		t.Fatalf("validate: %v", err)
 	}
-	if spec.Assignee != "@sovengar" {
+	if spec.Assignee != "Me" {
 		t.Fatalf("assignee = %q", spec.Assignee)
 	}
 }
 
+// The roster wins: a legacy "@ana" entry keeps its "@", while "Me" stays bare.
+func TestNormalizeAssigneeFollowsTheRoster(t *testing.T) {
+	roster := []string{"Me", "@ana"}
+	cases := map[string]string{
+		"":     "Me",   // empty falls back
+		"Me":   "Me",   // exact match is kept verbatim
+		"@Me":  "Me",   // the roster form without "@" wins
+		"ana":  "@ana", // the roster form with "@" wins
+		"@ana": "@ana", // exact match is kept verbatim
+		"@zed": "@zed", // unknown with "@" fails validation later, unchanged here
+		"zed":  "zed",  // unknown stays bare, so validation can reject it
+	}
+	for in, want := range cases {
+		if got := NormalizeAssignee(in, "Me", roster); got != want {
+			t.Fatalf("NormalizeAssignee(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestValidateRejections(t *testing.T) {
-	v := Validation{Projects: []string{"p"}, Assignees: []string{"@sovengar"}}
+	v := Validation{Projects: []string{"p"}, Assignees: []string{"Me"}}
 	cases := map[string]struct {
 		spec Spec
 		want error

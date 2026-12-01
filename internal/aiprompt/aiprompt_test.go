@@ -51,14 +51,14 @@ func TestRenderSubstitutesEveryPlaceholder(t *testing.T) {
 	got := Render(body, Context{
 		Text:            "revisar recovery",
 		Projects:        map[string][]string{"voice-gate": {"backlog", "doing", "done"}},
-		Assignees:       []string{"@sovengar"},
+		Assignees:       []string{"Me"},
 		Tags:            []string{"voice", "infra"},
 		Workdir:         "/work/voice-gate",
 		ProjectHint:     "voice-gate",
 		DefaultAssignee: "@ana",
 	})
 	want := "text=revisar recovery projects=voice-gate (backlog, doing, done) " +
-		"assignees=@sovengar tags=voice, infra workdir=/work/voice-gate " +
+		"assignees=Me tags=voice, infra workdir=/work/voice-gate " +
 		"hint=voice-gate assignee=@ana keep={{unknown}}"
 	if got != want {
 		t.Fatalf("rendered = %q\nwant      = %q", got, want)

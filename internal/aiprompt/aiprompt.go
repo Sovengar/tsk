@@ -21,7 +21,7 @@ const FileName = "ai.md"
 
 // Default is the embedded prompt, used when ai.md does not exist. It keeps the
 // rules of the interactive /tsk prompt (short title, project by best fit,
-// @sovengar fallback) and adds the JSON contract the native path needs.
+// "Me" fallback) and adds the JSON contract the native path needs.
 const Default = `You create exactly one task for the tsk task manager and reply with JSON.
 
 # Request
@@ -40,7 +40,8 @@ Working directory: {{workdir}}
 1. Pick the project that fits best. Use {{project_hint}} when it is given and
    valid, otherwise choose from the list. Never invent a project.
 2. Pick the assignee of the request when it is named and known, otherwise use
-   {{default_assignee}}.
+   {{default_assignee}}. Write the name exactly as it appears in the assignees
+   list; the leading "@" is optional and never added.
 3. Title: imperative, at most 50 columns. No project, no assignee, no prefixes
    (WIP, TODO, dates), no trailing period. The detail belongs to the
    description.
@@ -55,7 +56,7 @@ Working directory: {{workdir}}
    not needed either: the state is below.
 7. Reply with ONE JSON object and nothing else:
 
-{"title":"...","project":"...","assignee":"@name","description":"...","tags":["..."],"priority":0,"estimate":0}
+{"title":"...","project":"...","assignee":"Me","description":"...","tags":["..."],"priority":0,"estimate":0}
 
 priority is 0..3 (none, low, medium, high). estimate is days, 0 when unknown.
 `
@@ -118,8 +119,9 @@ const (
 	placeholderDefaultAssignee = "{{default_assignee}}"
 )
 
-// DefaultAssignee is the fallback assignee of the interactive /tsk prompt.
-const DefaultAssignee = "@sovengar"
+// DefaultAssignee is the fallback assignee of `tsk add --ai` when the request
+// names nobody.
+const DefaultAssignee = "Me"
 
 // Render substitutes the tsk state into the prompt body. Unknown placeholders
 // stay untouched: a user prompt may carry its own {{...}} syntax.

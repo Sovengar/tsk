@@ -68,7 +68,7 @@ Available commands:
 | Command | Description |
 |---|---|
 | `tsk project add\|list\|show\|update\|remove\|archive\|unarchive` | Project and workflow management |
-| `tsk add <title> --project X [--priority N] [--assignee @name] [--estimate N] [--tag T]` | Create task |
+| `tsk add <title> --project X [--priority N] [--assignee NAME] [--estimate N] [--tag T]` | Create task |
 | `tsk list [--project X] [--status S] [--assignee A] [--tag T]` | List tasks |
 | `tsk show <id>` | Task detail (with comments) |
 | `tsk update <id> [--title] [--description] [--priority] [--assignee] [--estimate] [--tag] [--untag] [--tags]` | Edit metadata |
