@@ -175,7 +175,9 @@ func TestInitLoadsProjectsAndTasks(t *testing.T) {
 // "1-4 of 4" is also inside "11-4 of 4".
 func TestListFooterCountsExactly(t *testing.T) {
 	m := newTestModel(t)
-	m.width, m.height = 100, 20
+	// Tall enough for the whole page: on a short terminal the page shrinks to
+	// what fits and the "1-n of n" case would not be the one tested here.
+	m.width, m.height = 100, 40
 
 	total := len(m.tasks)
 	if total < 2 {

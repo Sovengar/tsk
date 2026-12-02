@@ -17,6 +17,9 @@ func modelWithTasks(t *testing.T, n, pageSize int) *Model {
 	t.Helper()
 	m := newTestModel(t)
 	m.pageSize = pageSize
+	// A tall terminal: the page size is a maximum, and a 24-row window would
+	// shrink it to what fits and make the pagination cases unknowable.
+	m.height = 60
 
 	tasks := make([]model.Task, 0, n)
 	for i := range n {
@@ -468,5 +471,99 @@ func TestFilterBarHidesStatusOnGantt(t *testing.T) {
 	m.width = 120
 	if out := ansi.Strip(m.renderFilterBar()); strings.Contains(out, "Status:") {
 		t.Errorf("in the Gantt the status filter shows:\n%s", out)
+	}
+}
+
+// pageTaskRows counts the task rows painted by the List: every fixture task
+// carries "task " in its title and nothing else on screen does.
+func pageTaskRows(t *testing.T, m *Model) int {
+	t.Helper()
+	n := 0
+	for _, line := range strings.Split(ansi.Strip(m.View().Content), "\n") {
+		// A task row starts with the box border and the selection prefix; the
+		// keybinds bar also carries "insert task" and would be counted.
+		if strings.Contains(line, "task ") && (strings.HasPrefix(line, "│> ") || strings.HasPrefix(line, "│  ")) {
+			n++
+		}
+	}
+	return n
+}
+
+// The List paints the whole page whatever the description says. Before, the
+// preview took its lines first and the page got the rest, so a long
+// description painted fewer task rows than a short one.
+func TestListPaintsWholePageWhateverTheDescription(t *testing.T) {
+	const size = 10
+	for _, tt := range []struct {
+		name   string
+		height int
+	}{
+		{"room to spare", 40},
+		{"just enough", listFixedRows + listProjectsRows + size + listPreviewMinRows + 6},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			for _, desc := range []string{"", "one line", strings.Repeat("long words here ", 200)} {
+				m := modelWithTasks(t, 30, size)
+				m.width, m.height = 100, tt.height
+				m.cursor = 0
+				m.tasks[0].Description = desc
+				m.invalidateFilterCache()
+
+				rows := pageTaskRows(t, m)
+				if rows != size {
+					t.Errorf("description of %d chars painted %d rows, want the whole page of %d", len(desc), rows, size)
+				}
+				if got := lineCount(ansi.Strip(m.View().Content)); got > tt.height {
+					t.Errorf("description of %d chars rendered %d lines, more than the %d of the terminal", len(desc), got, tt.height)
+				}
+			}
+		})
+	}
+}
+
+// On a short terminal the page shrinks to what fits, and it still fits whole:
+// the legend and the rows painted agree.
+func TestListPageShrinksToFit(t *testing.T) {
+	m := modelWithTasks(t, 30, 10)
+	m.width, m.height = 100, 24
+	m.cursor = 0
+
+	fit := m.listFitPageSize()
+	if fit >= 10 {
+		t.Fatalf("a 24-row terminal kept a page of %d rows", fit)
+	}
+	if got := pageTaskRows(t, m); got != fit {
+		t.Errorf("%d rows painted, want the %d that fit", got, fit)
+	}
+	if got, want := m.pageLegend(), fmt.Sprintf("1-%d of 30 · Page 1/%d", fit, (30+fit-1)/fit); got != want {
+		t.Errorf("the legend is %q, want %q", got, want)
+	}
+}
+
+// listFitPageSize: the configured size is a maximum (the terminal takes it
+// down), it never goes below one row, and the configuration still wins on a
+// terminal with room.
+func TestListFitPageSize(t *testing.T) {
+	m := newTestModel(t)
+	m.currentView = viewList
+	m.pageSize = 10
+
+	m.height = 60
+	if got := m.listFitPageSize(); got != 10 {
+		t.Errorf("on a tall terminal the page is %d, want the configured 10", got)
+	}
+
+	m.height = 24
+	got := m.listFitPageSize()
+	if got < 1 || got >= 10 {
+		t.Fatalf("on a 24-row terminal the page is %d, want between 1 and 9", got)
+	}
+	if need := listPageRows(got) + m.keybindsRows() + listPreviewMinRows; need > m.height {
+		t.Errorf("a page of %d needs %d rows, more than the %d of the terminal", got, need, m.height)
+	}
+
+	m.height = 1
+	if got := m.listFitPageSize(); got != 1 {
+		t.Errorf("a one-row terminal gives a page of %d, want 1", got)
 	}
 }

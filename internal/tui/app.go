@@ -456,6 +456,29 @@ func (m *Model) listPageSize() int {
 	return m.pageSize
 }
 
+// keybindsRows is the height of the keybinds bar for the current view and
+// overlay. The List's page size needs it: the page has to fit under the bar
+// and the bar's height changes with the view and with the open overlay.
+func (m *Model) keybindsRows() int {
+	m.statusbar.SetView(m.currentView)
+	m.statusbar.SetOverlay(m.overlayKind())
+	return lineCount(m.statusbar.View())
+}
+
+// listFitPageSize is the page the List really paints: the configured size, or
+// fewer rows when the terminal cannot hold it whole together with the box
+// chrome, the keybinds bar and one line of description.
+//
+// It is what makes "the whole page" true. The configured size alone promised
+// ten rows and painted seven on a 24-row terminal, and the legend counted the
+// ten. The floor at 1 keeps a page of one row instead of an empty box, and the
+// minimum before the configured size is what makes the terminal win when it is
+// the one that does not fit.
+func (m *Model) listFitPageSize() int {
+	room := m.height - m.keybindsRows() - listFixedRows - listProjectsRows - listPreviewMinRows
+	return min(max(room, 1), m.listPageSize())
+}
+
 // listWindow is the List view's pagination solved in a single place.
 //
 // It existed because the calculation was spread: the page was derived from the
@@ -474,7 +497,7 @@ type listWindow struct {
 }
 
 func (m *Model) listWindow() listWindow {
-	size := m.listPageSize()
+	size := m.listFitPageSize()
 	total := len(m.filteredTasks())
 	pages := max(1, (total+size-1)/size)
 	// The page is bounded to [0, pages-1]. Before it was not bounded and an
@@ -1204,7 +1227,15 @@ func (m *Model) selectedTask() *model.Task {
 
 // previewBudget calculates how many description lines the preview can show
 // without pushing the content nor the keybinds off the screen.
-func (m Model) previewBudget(keybindsHeight int) int {
+//
+// In the List the page comes first: the preview takes what the whole page
+// leaves, so the number of task rows painted does not change with the length
+// of the description. The other views have no paginated page to protect and
+// keep the shared split.
+func (m Model) previewBudget(keybindsHeight, toastLines int) int {
+	if m.currentView == viewList && !m.detailOpen && !m.descEditOpen {
+		return listPreviewBudgetFor(m.height, keybindsHeight, toastLines, m.listFitPageSize())
+	}
 	return previewBudgetFor(m.height, keybindsHeight)
 }
 
@@ -1252,9 +1283,14 @@ func (m Model) View() tea.View {
 	keybinds := m.statusbar.View()
 	keybindsHeight := lineCount(keybinds)
 
+	// Feedback toast: it takes one line above the preview, so it is measured
+	// first: the List discounts it before giving the description its room.
+	toastView := m.renderToast()
+	toastLines := lineCount(toastView)
+
 	// The preview adjusts to the leftover height so as not to push the keybinds.
 	m.preview.SetTask(m.selectedTask())
-	m.preview.SetMaxLines(m.previewBudget(keybindsHeight))
+	m.preview.SetMaxLines(m.previewBudget(keybindsHeight, toastLines))
 	preview := m.preview.View()
 
 	// The detail and the inline editor already show the description: no preview.
@@ -1262,10 +1298,7 @@ func (m Model) View() tea.View {
 		preview = ""
 	}
 
-	// Feedback toast: it takes one line above the preview.
-	toastView := m.renderToast()
-
-	budget := contentBudget(m.height, lineCount(preview)+lineCount(toastView), keybindsHeight)
+	budget := contentBudget(m.height, lineCount(preview)+toastLines, keybindsHeight)
 
 	var content string
 	switch m.currentView {

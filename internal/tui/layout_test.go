@@ -167,3 +167,44 @@ func TestModalInnerWidthNeverZero(t *testing.T) {
 		}
 	}
 }
+
+// listPageRows adds the List's chrome to the task rows of a page. It is what
+// the layout reserves before giving the description its room.
+func TestListPageRows(t *testing.T) {
+	tests := []struct {
+		pageSize, want int
+	}{
+		{0, listFixedRows + listProjectsRows},
+		{1, listFixedRows + listProjectsRows + 1},
+		{10, listFixedRows + listProjectsRows + 10},
+	}
+	for _, tt := range tests {
+		if got := listPageRows(tt.pageSize); got != tt.want {
+			t.Errorf("listPageRows(%d) = %d, want %d", tt.pageSize, got, tt.want)
+		}
+	}
+}
+
+// The List's preview budget stays inside its bounds for any input, and a
+// bigger page always leaves it less room: the page is what comes first.
+func TestListPreviewBudgetFor(t *testing.T) {
+	for height := -5; height <= 80; height += 5 {
+		for keybinds := 0; keybinds <= 8; keybinds += 2 {
+			for toast := 0; toast <= 1; toast++ {
+				got := listPreviewBudgetFor(height, keybinds, toast, 10)
+				if got < 1 || got > previewMaxLines {
+					t.Fatalf("listPreviewBudgetFor(%d, %d, %d, 10) = %d, out of [1,%d]",
+						height, keybinds, toast, got, previewMaxLines)
+				}
+			}
+		}
+	}
+
+	const height, keybinds = 40, 2
+	if small, big := listPreviewBudgetFor(height, keybinds, 0, 5), listPreviewBudgetFor(height, keybinds, 0, 20); big > small {
+		t.Errorf("a 20-row page left %d description lines and a 5-row one %d: the bigger page must leave less", big, small)
+	}
+	if withToast, without := listPreviewBudgetFor(height, keybinds, 1, 10), listPreviewBudgetFor(height, keybinds, 0, 10); withToast >= without {
+		t.Errorf("the toast took no room: %d with it, %d without", withToast, without)
+	}
+}

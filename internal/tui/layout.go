@@ -800,6 +800,34 @@ func previewBudgetFor(height, keybindsHeight int) int {
 	return min(max(budget, 1), previewMaxLines)
 }
 
+// listPageRows is the box height the List needs to paint a whole page: its
+// fixed rows, the projects line and one row per task of the page.
+func listPageRows(pageSize int) int {
+	return listFixedRows + listProjectsRows + pageSize
+}
+
+// listPreviewMinRows is the smallest preview box the List leaves: one
+// description line plus its two borders. The page is sized against it, so the
+// description is what adapts when the terminal is short, never the page.
+const listPreviewMinRows = 3
+
+// listPreviewBudgetFor is the description room the List's preview gets once
+// the page is reserved.
+//
+// The List reserves the whole page BEFORE the preview picks its lines: the
+// other way round the preview grew with the description and the page was left
+// with whatever the description did not take, so a long description painted
+// fewer task rows than a short one and the page was cut in half or pushed the
+// keybinds off the screen. Here the page is constant and the description is
+// what adapts, still with the floor of one line and the previewMaxLines cap.
+//
+// toastLines are discounted because the toast sits between the content and the
+// preview: without them the page would lose one row while the toast is up.
+func listPreviewBudgetFor(height, keybindsHeight, toastLines, pageSize int) int {
+	budget := height - keybindsHeight - toastLines - listPageRows(pageSize) - 2 // 2 = box borders
+	return min(max(budget, 1), previewMaxLines)
+}
+
 // matchesStatus says whether a task's status passes the status filter.
 //
 // There are three modes: the "all active" one (everything but done and
