@@ -696,6 +696,22 @@ func (m Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.addCommentCmd(msg.taskID, msg.body)
 
+	case commentUpdatedMsg:
+		// The body is already in the DB: it is enough to patch the row on
+		// screen, and only when the detail still shows the task it belongs to.
+		if m.detailOpen && m.detailTask != nil && m.detailTask.ID == msg.taskID && inRange(msg.sel, len(m.detailComments)) {
+			m.detailComments[msg.sel].Body = msg.body
+		}
+		return m, nil
+
+	case commentEditedMsg:
+		// An editor that leaves the file empty keeps the old body: the update
+		// would be refused and the person would lose the text by accident.
+		if msg.err != nil || msg.body == "" {
+			return m, nil
+		}
+		return m, m.updateCommentCmd(msg.taskID, msg.commentID, msg.body, msg.sel)
+
 	case tea.PasteMsg:
 		// The inline editor's and the task form's textareas handle the paste.
 		if m.descEditOpen {
@@ -1103,10 +1119,18 @@ func (m Model) handleDetailKey(key string) (tea.Model, tea.Cmd) {
 		// Ask AI: hand the opened task off to a harness.
 		return m, m.openAskAI(m.detailTask)
 	case "e":
-		// Edit the description inline; the detail stays open behind.
-		if m.detailTask != nil {
-			return m, m.openDescEditor()
+		// With a comment selected, e edits that comment in the external editor:
+		// its one-line row truncates the body, so the editor is the only place
+		// where a long comment can be read. Without a selection it edits the
+		// description inline, as before.
+		if m.detailTask == nil {
+			return m, nil
 		}
+		if inRange(m.detailCommentSel, len(m.detailComments)) {
+			editorCmd := editorCommand(m.config.Editor.Command)
+			return m, editCommentCmd(m.detailComments[m.detailCommentSel], editorCmd, m.detailCommentSel)
+		}
+		return m, m.openDescEditor()
 	case "E":
 		// Full external editor (write in nvim).
 		if m.detailTask != nil {

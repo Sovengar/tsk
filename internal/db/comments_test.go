@@ -64,6 +64,65 @@ func TestAddCommentUnknownTask(t *testing.T) {
 	}
 }
 
+func TestUpdateComment(t *testing.T) {
+	db := newTestDB(t)
+	mustCreateProject(t, db, "api", nil)
+	task, _ := db.CreateTask("api", "task", "", "", 0, "")
+	c, _ := db.AddComment(task.ID, "before")
+
+	if err := db.UpdateComment(c.ID, "  after  "); err != nil {
+		t.Fatal(err)
+	}
+
+	comments, _ := db.ListComments(task.ID)
+	if len(comments) != 1 {
+		t.Fatalf("count = %d, want 1", len(comments))
+	}
+	if comments[0].Body != "after" {
+		t.Errorf("body = %q, want %q", comments[0].Body, "after")
+	}
+	if comments[0].CreatedAt != c.CreatedAt {
+		t.Errorf("created_at changed: %q -> %q", c.CreatedAt, comments[0].CreatedAt)
+	}
+}
+
+func TestUpdateCommentEmptyBody(t *testing.T) {
+	db := newTestDB(t)
+	mustCreateProject(t, db, "api", nil)
+	task, _ := db.CreateTask("api", "task", "", "", 0, "")
+	c, _ := db.AddComment(task.ID, "kept")
+
+	if err := db.UpdateComment(c.ID, "   "); err == nil {
+		t.Error("expected error for empty body")
+	}
+
+	comments, _ := db.ListComments(task.ID)
+	if comments[0].Body != "kept" {
+		t.Errorf("body = %q, an empty update must not touch it", comments[0].Body)
+	}
+}
+
+func TestUpdateCommentWithAClosedDB(t *testing.T) {
+	db := newTestDB(t)
+	mustCreateProject(t, db, "api", nil)
+	task, _ := db.CreateTask("api", "task", "", "", 0, "")
+	c, _ := db.AddComment(task.ID, "kept")
+	if err := db.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	if err := db.UpdateComment(c.ID, "x"); err == nil {
+		t.Error("expected error with the DB closed")
+	}
+}
+
+func TestUpdateCommentNotFound(t *testing.T) {
+	db := newTestDB(t)
+	if err := db.UpdateComment(999, "text"); err == nil {
+		t.Error("expected error for nonexistent comment")
+	}
+}
+
 func TestDeleteComment(t *testing.T) {
 	db := newTestDB(t)
 	mustCreateProject(t, db, "api", nil)

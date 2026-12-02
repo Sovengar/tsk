@@ -75,7 +75,7 @@ func TestKeybindsBarDetailAllActions(t *testing.T) {
 			t.Errorf("detail row with more than %d actions:\n%s", keybindsPerRow, line)
 		}
 	}
-	for _, want := range []string{"j/k", "select comment", "new comment", "tags", "ask AI", "status", "move project", "delete comment", "edit/editor", "close"} {
+	for _, want := range []string{"j/k", "select comment", "new comment", "tags", "ask AI", "status", "move project", "delete comment", "edit comment / description", "editor", "close"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("%q is missing in the detail:\n%s", want, out)
 		}

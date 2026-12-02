@@ -15,7 +15,7 @@ Concise feature inventory of tsk. Details live in `../README.md`.
 | Assignee | Person assigned to a task | `--assignee`; `m` (Dashboard) |
 | Estimate | Task duration in days (feeds the Gantt) | `--estimate` |
 | Tags | Labels on tasks | `--tag`; `t` (detail) |
-| Comments | Per-task discussion | `c` (detail); `tsk comment` |
+| Comments | Per-task discussion; a new one is written in the external editor, an existing one opens there for reading and editing | `c` new, `e` edit the selected (detail); `tsk comment` |
 | Status overlay | Move a task to any workflow status, backwards included | `m` (List/Kanban/Detail) |
 | Cross-project move | Move a task to another project, then pick its status | `M` (List/Kanban/Detail) |
 | Ask AI handoff | Hand a task to an external AI harness with per-task harness/model/thinking selection | `a` (List/Kanban/Detail); `tsk ask` |
@@ -54,7 +54,7 @@ Concise feature inventory of tsk. Details live in `../README.md`.
 
 ## Modals and detail
 
-- **Task detail** — metadata, description, comments; opened with `Enter`; `m` opens the status overlay, `M` moves it to another project, `P` edits the task working directory, `d` deletes the selected comment, `D` hard-deletes the task. The Path line shows the effective directory and its source (`task`, `project` or `default`).
+- **Task detail** — metadata, description, comments; opened with `Enter`; `m` opens the status overlay, `M` moves it to another project, `P` edits the task working directory, `d` deletes the selected comment, `e` opens the selected comment in `$EDITOR` (the list shows one truncated line, so the editor is where a long body is read and changed; with no comment selected `e` edits the description inline), `E` opens the whole task in `$EDITOR`, `D` hard-deletes the task. The Path line shows the effective directory and its source (`task`, `project` or `default`).
 - **Filter modal** — filter by project, status, assignee, priority, tag; the tag options are the tags in use in the selected project (the union when the project is `all`), and a tag filter that no longer exists in the new project is cleared on a project switch; fuzzy search; `Ctrl+R` resets.
 - **New task modal** — priority, title, description, assignee with autocomplete, tags with suggestions; `Ctrl+S` creates.
 - **Project modal** — name, workflow, list order; `Tab` cycles fields.

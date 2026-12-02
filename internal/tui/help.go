@@ -20,7 +20,8 @@ func detailKeybinds() []keybind {
 		{"M", "move project"},
 		{"d", "delete comment"},
 		{"D", "delete task"},
-		{"e/E", "edit/editor"},
+		{"e", "edit comment / description"},
+		{"E", "editor"},
 		{"Esc", "close"},
 	}
 }

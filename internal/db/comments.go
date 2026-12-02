@@ -58,6 +58,24 @@ func (db *DB) ListComments(taskID int64) ([]model.Comment, error) {
 	return comments, rows.Err()
 }
 
+// UpdateComment replaces the body of an existing comment.
+// The body is trimmed like AddComment's, and an empty body is refused for the
+// same reason: an invisible comment is the same as a deleted one.
+func (db *DB) UpdateComment(id int64, body string) error {
+	body = strings.TrimSpace(body)
+	if body == "" {
+		return fmt.Errorf("comment body cannot be empty")
+	}
+	result, err := db.conn.Exec(`UPDATE comments SET body = ? WHERE id = ?`, body, id)
+	if err != nil {
+		return fmt.Errorf("update comment: %w", err)
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("comment not found: %d", id)
+	}
+	return nil
+}
+
 // DeleteComment deletes a comment by ID.
 func (db *DB) DeleteComment(id int64) error {
 	result, err := db.conn.Exec(`DELETE FROM comments WHERE id = ?`, id)

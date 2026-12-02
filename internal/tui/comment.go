@@ -23,6 +23,16 @@ type commentsLoadedMsg struct {
 	selectIdx int // index to select after reload (-1 = none)
 }
 
+// commentEditedMsg is sent when the comment editor finishes on an existing
+// comment. It carries the selection so the list reloads on the same row.
+type commentEditedMsg struct {
+	err       error
+	taskID    int64
+	commentID int64
+	body      string
+	sel       int
+}
+
 // createTemp is a variable and not a direct call to os.CreateTemp so that
 // a test can return a temp file that fails when written. The write
 // itself is injectable (writeAndClose takes an interface), but without this
@@ -51,6 +61,47 @@ func commentCmd(taskID int64, editorCmd string) tea.Cmd {
 	cmd := exec.Command(args[0], append(args[1:], tmpFile.Name())...)
 
 	return tea.ExecProcess(cmd, commentCallback(taskID, tmpFile.Name()))
+}
+
+// editCommentCmd opens the external editor with an existing comment, so that
+// a body that does not fit in its one-line row can be read and changed. It is
+// the only way to see a long comment: the list collapses every body to a line.
+func editCommentCmd(comment model.Comment, editorCmd string, sel int) tea.Cmd {
+	tmpFile, err := createTemp("", "tsk-comment-*.md")
+	if err != nil {
+		return func() tea.Msg {
+			return commentEditedMsg{err: err, taskID: comment.TaskID, sel: sel}
+		}
+	}
+
+	if err := writeAndClose(tmpFile, comment.Body); err != nil {
+		return func() tea.Msg {
+			return commentEditedMsg{err: err, taskID: comment.TaskID, sel: sel}
+		}
+	}
+
+	args := strings.Fields(editorCmd)
+	cmd := exec.Command(args[0], append(args[1:], tmpFile.Name())...)
+
+	return tea.ExecProcess(cmd, commentEditCallback(comment, tmpFile.Name(), sel))
+}
+
+// commentEditCallback is the tail of editCommentCmd, outside of it for the same
+// reason as commentCallback: the body of a closure passed to tea.ExecProcess
+// cannot be reached from a test.
+func commentEditCallback(comment model.Comment, path string, sel int) tea.ExecCallback {
+	return func(execErr error) tea.Msg {
+		body, err := readEditedFile(path, execErr)
+		if err != nil {
+			return commentEditedMsg{err: err, taskID: comment.TaskID, commentID: comment.ID, sel: sel}
+		}
+		return commentEditedMsg{
+			taskID:    comment.TaskID,
+			commentID: comment.ID,
+			body:      strings.TrimSpace(body),
+			sel:       sel,
+		}
+	}
 }
 
 // tempFile is the minimum that writeAndClose needs from a file.
@@ -144,6 +195,27 @@ func (m *Model) addCommentCmd(taskID int64, body string) tea.Cmd {
 			return commentsLoadedMsg{taskID: taskID, selectIdx: -1}
 		}
 		return commentsLoadedMsg{taskID: taskID, comments: comments, selectIdx: len(comments) - 1}
+	}
+}
+
+// commentUpdatedMsg carries a body that is already in the DB, so the list
+// can show it without a reload: a reload would add a second failure path (the
+// list query right after a successful write) that nothing can reach.
+type commentUpdatedMsg struct {
+	taskID    int64
+	commentID int64
+	body      string
+	sel       int
+}
+
+// updateCommentCmd writes a new body and reports it back. A failure sends no
+// message: the list keeps what it shows instead of losing it.
+func (m *Model) updateCommentCmd(taskID, commentID int64, body string, sel int) tea.Cmd {
+	return func() tea.Msg {
+		if err := m.database.UpdateComment(commentID, body); err != nil {
+			return nil
+		}
+		return commentUpdatedMsg{taskID: taskID, commentID: commentID, body: body, sel: sel}
 	}
 }
 
