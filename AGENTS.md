@@ -25,7 +25,7 @@ make uninstall      # uninstalls from $(PREFIX)/bin/tsk
 make test           # go vet + go test
 make all            # test + build
 make check          # build + lint + test + smoke (local gate = CI, never installs)
-make pre-push       # the CI commit stage, run locally BEFORE `git push`
+make pre-push       # the CI commit stage, on demand (the pre-push hook is opt-in)
 ```
 
 ```bash
@@ -90,7 +90,7 @@ too slow for a bare push. All jobs on `ubuntu-24.04`.
 
   Run the same acceptance stage locally: `make build && scripts/smoke.sh bin/tsk`.
 
-### Before you push: `make pre-push` (and `make hooks`)
+### Before you push: `make pre-push` (after `make init`)
 
 The CI commit stage, run locally: build, `go vet`, lint, the whole suite **once**
 with `-race` and an atomic coverage profile, the acceptance smoke on the built
@@ -100,12 +100,15 @@ reaches `main`. It deliberately skips `Mutation` (25m in CI): that gate already
 looks only at the diff, so an old survivor cannot block a change and there is no
 baseline to recompute.
 
-`make hooks` points git at the committed `.githooks/` directory
-(`git config core.hooksPath .githooks`), so the discipline is automatic instead of
-remembered:
+`make init` (i.e. `scripts/init.sh`) points git at the committed `.githooks/`
+directory (`git config core.hooksPath .githooks`) and checks the tools, so the
+discipline is automatic instead of remembered:
 
 - `.githooks/pre-commit` — seconds: `gofmt` on the staged Go files plus `go vet`.
-- `.githooks/pre-push` — `exec make pre-push`, the full commit stage.
+- `.githooks/pre-push` — **opt-in**: it only runs `make pre-push` when this clone says
+  `git config hooks.prepush true` (or `PREPUSH=1 git push`). In a single-person repo,
+  duplicating the commit stage before every push doubles the wait and CI is already
+  the gate, so the default is to skip it.
 
 Both are bypassable on purpose (`git push --no-verify`, or
 `TSK_SKIP_PREPUSH=1 git push`): a hook is a convenience, never the gate. CI still
