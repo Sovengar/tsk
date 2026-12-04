@@ -184,11 +184,18 @@ scripts/setup-repo-protection.sh --dry-run  # shows without mutating
 The script derives the default branch and the real check contexts; it does not
 hardcode `main` or check names.
 
-### Waiting for CI
+### Waiting for CI: `scripts/watch-ci.sh`
 
-To follow a PR's checks, wait with `gh run watch <run-id> --exit-status`
-(or `gh pr checks <n> --watch`). Never `sleep` + `gh pr checks`: runs go
-stale after a force-push and you have to ask for the id again.
+`scripts/watch-ci.sh [PR] [--interval N] [--timeout N]` (or `make watch-ci`) blocks
+until the verdict of a review is known and then exits: **0** all green, **1** at
+least one check failed (it prints `FAIL <name> <url>` per failure), **2** it could
+not watch (no forge CLI, no review, timeout). It polls the forge, not a run id, so
+a force-push does not invalidate it: `gh pr checks --json` for GitHub, `glab ci
+get` for GitLab, picked from the origin remote (`--forge` overrides).
+
+Run it as a **background job**, never as a foreground wait: launch it, keep
+working, and let the job's exit notification be the signal. Never `sleep` + poll by
+hand, and never `gh run watch <run-id>`: the id goes stale on the next force-push.
 
 ## Architecture
 

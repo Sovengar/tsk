@@ -8,6 +8,9 @@
 - `make hooks` plus the committed `.githooks/` directory: `pre-commit` formats and vets
   the staged Go files, `pre-push` runs `make pre-push`. Both bypassable with
   `--no-verify`.
+- `scripts/watch-ci.sh` (`make watch-ci`): blocks until a PR/MR's CI verdict is known and
+  exits 0 green / 1 red / 2 could not watch, printing one `FAIL <name> <url>` line per
+  failure. For an agent: run it as a background job and react to the notification.
 - `tsk update <id> --project <name>`: move a task to another project. The
   target project must exist and not be archived, and the task's current status
   must already be in the target project's workflow (otherwise the move is

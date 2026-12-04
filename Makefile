@@ -17,7 +17,7 @@ MUTATE_BASE ?= main
 # went away -- rather than tests alone.
 MUTATE_EXCLUDE ?= cmd/
 
-.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push hooks
+.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci
 
 all: test build
 
@@ -114,3 +114,8 @@ overdue:
 hooks:
 	@git config core.hooksPath .githooks
 	@echo "✓ git hooks installed: core.hooksPath=.githooks (pre-commit, pre-push)"
+
+# Block until the CI verdict of the current branch's review (or a given PR/MR)
+# is known: 0 green, 1 red, 2 could not watch. Meant to run as a background job.
+watch-ci:
+	@scripts/watch-ci.sh $(ARGS)
