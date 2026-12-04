@@ -24,7 +24,8 @@ make install        # installs to $(PREFIX)/bin/tsk (default ~/.local/bin/tsk)
 make uninstall      # uninstalls from $(PREFIX)/bin/tsk
 make test           # go vet + go test
 make all            # test + build
-make check          # build + lint + test (local gate = CI, never installs)
+make check          # build + lint + test + smoke (local gate = CI, never installs)
+make pre-push       # the CI commit stage, run locally BEFORE `git push`
 ```
 
 ```bash
@@ -60,27 +61,69 @@ working on tsk; a feature absent from it does not exist for them.
 
 ## CI and `main` protection
 
-Two workflows, three required checks: `Lint`, `Test` and `Mutation`. Neither
-workflow uses `paths` filters (a skipped workflow leaves its required checks
-stuck pending and blocks every PR that skips it).
+One pipeline (`ci.yml`), one release workflow (`release.yml`), three required
+checks: `Lint`, `Test` and `Mutation`. No `paths` filters: a skipped workflow
+leaves its required checks stuck pending and blocks every PR that skips it.
 
-### `CI` (`.github/workflows/ci.yml`) — every PR, and pushes to `main`
+### `CI` (`.github/workflows/ci.yml`) — every commit on every branch, and every PR
 
-The gate. `Mutation` is a job of this file: two jobs, `Lint` ∥ `Test`, plus the
-mutation job on PRs. All on `ubuntu-24.04`.
+One file, one trigger set, no "fast" twin. A push to a branch with no PR gets the
+exact signal a push to a branch with one gets; the PR event adds only the stages
+too slow for a bare push. All jobs on `ubuntu-24.04`.
 
 - **`Lint`** — `make lint` (golangci-lint **latest**, resolved by the `Makefile`).
-- **`Test`** — `go test -race -count=1 -covermode=atomic -coverprofile=coverage.out
-  ./...` (the whole suite, no `-short`), then **`Coverage gate`** →
-  `scripts/diff-coverage.sh`: the PR's **diff at 100%** and the **total against
-  `scripts/coverage-floor`** (100.00, can only go up). The base is the explicit
-  merge-base, hence `fetch-depth: 0`.
+- **`Test`** — the whole commit stage, in this order:
+  1. **`Build artifact`** → `make build` produces `bin/tsk` **first**. Everything
+     downstream tests that file, so a green `Test` means the artifact works, not
+     merely that the sources compile. `Build` is a step, never a check.
+  2. **`Unit tests`** — `go test -race -count=1 -covermode=atomic
+     -coverprofile=coverage.out ./...` (the whole suite, no `-short`).
+  3. **`Acceptance smoke (built artifact)`** — `scripts/smoke.sh bin/tsk`. The
+     acceptance stage: the real binary in a throwaway `XDG_*` tree, happy path
+     plus the error exits (a failing command must exit non-zero). Seconds, not
+     minutes: a CLI has no browser journey to walk and no infrastructure to
+     provision.
+  4. **`Coverage gate`** → `scripts/diff-coverage.sh`: the change's **diff at
+     100%**. No project-total floor: the total is printed as information only,
+     because a total is a number a single change cannot move usefully. The base is
+     the explicit merge-base, hence `fetch-depth: 0`.
 
-### `CI fast` (`.github/workflows/ci-fast.yml`) — every commit on a branch
+  Run the same acceptance stage locally: `make build && scripts/smoke.sh bin/tsk`.
 
-Build + unit tests, no lint, no mutation. **Not required**: a red never blocks a
-merge and a green never authorises one. Its 10m ceiling is for a cold runner, not
-for the ~2m30s the suite takes warm.
+### Before you push: `make pre-push` (and `make hooks`)
+
+The CI commit stage, run locally: build, `go vet`, lint, the whole suite **once**
+with `-race` and an atomic coverage profile, the acceptance smoke on the built
+binary, then the diff-coverage gate. Same stages and same order as `ci.yml`, so a
+green local run means the push should be green; a red one is cheaper here and never
+reaches `main`. It deliberately skips `Mutation` (25m in CI): that gate already
+looks only at the diff, so an old survivor cannot block a change and there is no
+baseline to recompute.
+
+`make hooks` points git at the committed `.githooks/` directory
+(`git config core.hooksPath .githooks`), so the discipline is automatic instead of
+remembered:
+
+- `.githooks/pre-commit` — seconds: `gofmt` on the staged Go files plus `go vet`.
+- `.githooks/pre-push` — `exec make pre-push`, the full commit stage.
+
+Both are bypassable on purpose (`git push --no-verify`, or
+`TSK_SKIP_PREPUSH=1 git push`): a hook is a convenience, never the gate. CI still
+refuses the merge, so nothing depends on the hook having run.
+
+### `Release` (`.github/workflows/release.yml`) — a `v*` tag
+
+The CD half. Pushing a tag builds `linux/darwin` x `amd64/arm64` with
+`CGO_ENABLED=0` (pure-Go sqlite), tars each binary, writes `checksums.txt` and
+publishes them with `gh release create --verify-tag --generate-notes`. It refuses
+to publish when the tag is not reachable from the default branch, and refuses to
+overwrite an existing release: a published version is immutable.
+
+Known gap, stated instead of hidden: the release **rebuilds** the binary instead
+of promoting the one `Test` exercised. Same source, same flags (`-trimpath
+-ldflags '-s -w'`, `CGO_ENABLED=0`), and the binary carries no version string yet.
+Closing the gap properly means uploading `bin/tsk` from `Test` and downloading it
+in `Release`.
 
 ### `Mutation` — a job of `ci.yml`, non-draft PRs only
 
@@ -118,15 +161,16 @@ required check.
 - **Files that make the gate possible** (all committed):
   `.mutation-allowlist` (survivors accepted **by line**; missing = red with the
   command to seed it), `.mutation-timeouts` (`<file> <ceiling>` for mutants that
-  expired and were never tested), `scripts/coverage-floor` (the total, ratchet),
+  expired and were never tested),
   `scripts/watchdog.sh` + `scripts/watchdog_test.sh` (vendored frozen copy) and
   `scripts/mutate_test.sh` (the gate's red paths, ~1s, run as the `Shell suites`
-  CI step).
+  CI step). The gate compares the diff against the base, so an existing survivor
+  cannot block a change: only a NEW one can.
 
 `main` is protected by the **`protect-main`** ruleset: requires a PR with
 `Lint`, `Test` and `Mutation` green, and blocks force-push and branch deletion.
-`Build` is not a check anymore: it moved to the advisory `CI fast`, so a required
-`Build` context would deadlock every PR. The admin role bypass is deliberate
+`Build` is not a check: it is a step of `Test`, which keeps the artifact the smoke
+exercises identical to the artifact the gate covers. The admin role bypass is deliberate
 (owner escape hatch): an admin can merge a red PR or force-push, so the gate is
 absolute only for non-admins.
 

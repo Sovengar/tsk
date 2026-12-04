@@ -3,6 +3,11 @@
 ## [Unreleased]
 
 ### Added
+- `make pre-push`: the CI commit stage run locally (build, vet, lint, one race+coverage
+  test run, acceptance smoke, diff-coverage gate). Same stages and order as `ci.yml`.
+- `make hooks` plus the committed `.githooks/` directory: `pre-commit` formats and vets
+  the staged Go files, `pre-push` runs `make pre-push`. Both bypassable with
+  `--no-verify`.
 - `tsk update <id> --project <name>`: move a task to another project. The
   target project must exist and not be archived, and the task's current status
   must already be in the target project's workflow (otherwise the move is
@@ -22,5 +27,21 @@
   due date (no date) or a future one never appears overdue.
 
 ### Changed
+- One CI pipeline (`.github/workflows/ci.yml`) for every branch push and every PR:
+  the advisory `CI fast` workflow is gone. Tags are released by
+  `.github/workflows/release.yml`, which publishes cross-compiled binaries plus
+  `checksums.txt` and refuses to overwrite an existing release.
+- The `Test` job builds `bin/tsk` first and then runs `scripts/smoke.sh` on it: the
+  acceptance stage exercises the artifact rather than the sources. `make check` and
+  `make smoke` run the same script locally.
+- The coverage gate checks the DIFF only. `scripts/coverage-floor` is gone: a floor on
+  the project total cannot be moved usefully by one change, so it sat at a stale 100.00%
+  and failed every green tree. The total is still printed, never enforced.
 - Documented the Ask AI handoff contract in `docs/adr/0001-ask-ai-handoff-contract.md`,
   `docs/FEATURES.md` and the README config example.
+
+### Fixed
+- A handoff to the default `~/Tasks` directory failed on a fresh machine: the
+  create-if-missing guard compared the dir against `model.EffectiveDir("", "")`, which
+  resolves to the home directory, so it never matched. It now compares against
+  `~/Tasks` itself and creates it.
