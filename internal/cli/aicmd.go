@@ -121,15 +121,6 @@ func cmdAddAI(args []string, load func() *db.DB) {
 	database := load()
 	defer closeDB(database)
 
-	// An explicit --assignee becomes the fallback the spec inherits when the
-	// harness names nobody; it is still validated against the roster later.
-	defaultAssignee := aiprompt.DefaultAssignee
-	if assignee != "" {
-		defaultAssignee = assignee
-		if !strings.HasPrefix(defaultAssignee, "@") {
-			defaultAssignee = "@" + defaultAssignee
-		}
-	}
 
 	// ai.model may be a category name (`dumb`, `free`, ...) from the operator's
 	// Pi catalog; resolve it to the physical model before the harness sees it.
