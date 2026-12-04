@@ -5,9 +5,10 @@
 ### Added
 - `make pre-push`: the CI commit stage run locally (build, vet, lint, one race+coverage
   test run, acceptance smoke, diff-coverage gate). Same stages and order as `ci.yml`.
-- `make hooks` plus the committed `.githooks/` directory: `pre-commit` formats and vets
-  the staged Go files, `pre-push` runs `make pre-push`. Both bypassable with
-  `--no-verify`.
+- `make init` (`scripts/init.sh`): one idempotent entry point for a fresh clone. It wires
+  the committed `.githooks/` (`pre-commit` formats and vets the staged Go files,
+  `pre-push` runs `make pre-push`), checks the tools and prints the next steps. Both
+  hooks stay bypassable with `--no-verify`.
 - `scripts/watch-ci.sh` (`make watch-ci`): blocks until a PR/MR's CI verdict is known and
   exits 0 green / 1 red / 2 could not watch, printing one `FAIL <name> <url>` line per
   failure. For an agent: run it as a background job and react to the notification.

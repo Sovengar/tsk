@@ -17,7 +17,7 @@ MUTATE_BASE ?= main
 # went away -- rather than tests alone.
 MUTATE_EXCLUDE ?= cmd/
 
-.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci
+.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push init watch-ci
 
 all: test build
 
@@ -108,12 +108,10 @@ clean:
 overdue:
 	@echo "internal/model/overdue.go"
 
-# Point git at the committed hooks (.githooks/): pre-commit formats+vets in
-# seconds, pre-push runs the whole commit stage. Idempotent; revert with
-# `git config --unset core.hooksPath`.
-hooks:
-	@git config core.hooksPath .githooks
-	@echo "✓ git hooks installed: core.hooksPath=.githooks (pre-commit, pre-push)"
+# Initialize a fresh clone: hook wiring, tool check, next steps.
+# The logic lives in scripts/init.sh, never in the Makefile.
+init:
+	@scripts/init.sh
 
 # Block until the CI verdict of the current branch's review (or a given PR/MR)
 # is known: 0 green, 1 red, 2 could not watch. Meant to run as a background job.
