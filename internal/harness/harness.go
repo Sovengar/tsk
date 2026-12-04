@@ -355,7 +355,11 @@ func realRunDetached(name string, args []string, dir string) error {
 	}
 	// The default directory may not exist yet: a handoff to ~/Tasks must not
 	// fail on a fresh machine.
-	if dir == model.EffectiveDir("", "") {
+	//
+	// The comparison is against the default handoff dir (~/Tasks), NOT against
+	// model.EffectiveDir("", ""), which resolves to the home directory itself:
+	// that guard could never match and the freshly created dir was skipped.
+	if home, err := os.UserHomeDir(); err == nil && dir == filepath.Join(home, model.DefaultDirName) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
 		}
