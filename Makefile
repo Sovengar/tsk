@@ -17,7 +17,7 @@ MUTATE_BASE ?= main
 # went away -- rather than tests alone.
 MUTATE_EXCLUDE ?= cmd/
 
-.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check
+.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push hooks watch-ci
 
 all: test build
 
@@ -28,14 +28,46 @@ test:
 lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run
 
-# One-shot local gate: build + lint + test.
+# One-shot local gate: build + lint + test + acceptance smoke.
 # `check` never installs anything: `build` compiles into the repo-local bin/
 # directory and the trailing `go build ./...` is a full-tree compile gate. The
 # latter is kept in addition to `build` because `build` only compiles the main
 # package reachable from $(PKG), while `go build ./...` also compiles packages
 # that are not reachable from the binary.
-check: build lint test
+#
+# `smoke` is the acceptance stage: the same binary in a throwaway XDG tree,
+# asserting the CLI contract. CI runs the same script in the `Test` job.
+check: build lint test smoke
 	go build ./...
+
+# Acceptance stage on the built artifact. Never compiles anything itself.
+smoke: build
+	@scripts/smoke.sh bin/$(BINARY)
+
+# The local mirror of the CI commit stage, meant to run BEFORE `git push`.
+#
+# Same stages, same order, same tools as .github/workflows/ci.yml: build the
+# artifact, vet, lint, run the whole suite ONCE with the race detector and an
+# atomic coverage profile (so there is no second test run for coverage), smoke the
+# built binary, then gate the diff coverage. If this is green locally, the push
+# should be green; a red one is cheaper here than in CI and never reaches `main`.
+#
+# Deliberately NOT included: `mutation` (25m in CI, run it manually with
+# `make mutate-diff` when the change touches logic worth attacking).
+pre-push:
+	@echo "==> build"
+	@go build -o bin/$(BINARY) $(PKG)
+	@go build ./...
+	@echo "==> vet + lint"
+	@go vet ./...
+	@go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run
+	@echo "==> test (race + coverage profile)"
+	@go test -race -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./...
+	@echo "==> acceptance smoke"
+	@scripts/smoke.sh bin/$(BINARY)
+	@echo "==> coverage gate"
+	@scripts/diff-coverage.sh "$(COVER_PROFILE)" "$(MUTATE_BASE)"
+	@echo "✓ pre-push green: commit stage + acceptance + coverage"
 
 # Compile into the repo-local artifact bin/$(BINARY) (gitignored). Never installs.
 build:
@@ -65,7 +97,7 @@ coverage: ## Coverage profile of the whole suite
 	@go test -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./... > /dev/null
 	@echo "profile: $(COVER_PROFILE)"
 
-coverage-check: coverage ## Gate: this change's DIFF at 100%, and the total against scripts/coverage-floor
+coverage-check: coverage ## Gate: this change's DIFF at 100% (the total is printed, never enforced)
 	@scripts/diff-coverage.sh "$(COVER_PROFILE)" "$(MUTATE_BASE)"
 
 # Remove the repo-local artifact; the installed binary is `uninstall`'s job.
@@ -75,3 +107,15 @@ clean:
 # Prints the path of the overdue helper (informational).
 overdue:
 	@echo "internal/model/overdue.go"
+
+# Point git at the committed hooks (.githooks/): pre-commit formats+vets in
+# seconds, pre-push runs the whole commit stage. Idempotent; revert with
+# `git config --unset core.hooksPath`.
+hooks:
+	@git config core.hooksPath .githooks
+	@echo "✓ git hooks installed: core.hooksPath=.githooks (pre-commit, pre-push)"
+
+# Block until the CI verdict of the current branch's review (or a given PR/MR)
+# is known: 0 green, 1 red, 2 could not watch. Meant to run as a background job.
+watch-ci:
+	@scripts/watch-ci.sh $(ARGS)
