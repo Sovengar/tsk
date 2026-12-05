@@ -88,6 +88,11 @@ too slow for a bare push. All jobs on `ubuntu-24.04`.
      because a total is a number a single change cannot move usefully. The base is
      the explicit merge-base, hence `fetch-depth: 0`.
 
+  5. **`Build release set`** — `linux/darwin` x `amd64/arm64` with
+     `CGO_ENABLED=0` (pure-Go sqlite), plus `checksums.txt`; then
+     **`Upload the tested artifact`** publishes them as `tsk-dist`. That artifact,
+     not a rebuild, is what `release.yml` publishes.
+
   Run the same acceptance stage locally: `make build && scripts/smoke.sh bin/tsk`.
 
 ### Before you push: `make pre-push` (after `make init`)
@@ -116,17 +121,19 @@ refuses the merge, so nothing depends on the hook having run.
 
 ### `Release` (`.github/workflows/release.yml`) — a `v*` tag
 
-The CD half. Pushing a tag builds `linux/darwin` x `amd64/arm64` with
-`CGO_ENABLED=0` (pure-Go sqlite), tars each binary, writes `checksums.txt` and
-publishes them with `gh release create --verify-tag --generate-notes`. It refuses
-to publish when the tag is not reachable from the default branch, and refuses to
-overwrite an existing release: a published version is immutable.
+The CD half, and it **never compiles**. Pushing a tag promotes the artifact `Test`
+produced: the job proves the tag is reachable from the default branch, finds the
+successful `ci.yml` run of that exact commit, downloads `tsk-dist`, verifies its
+`checksums.txt`, and repackages **those bytes** under the versioned names
+(`tsk_<tag>_<os>_<arch>.tar.gz`, the binary inside named `tsk`) with a fresh
+`checksums.txt` before `gh release create --verify-tag --generate-notes`. It
+refuses to overwrite an existing release: a published version is immutable.
 
-Known gap, stated instead of hidden: the release **rebuilds** the binary instead
-of promoting the one `Test` exercised. Same source, same flags (`-trimpath
--ldflags '-s -w'`, `CGO_ENABLED=0`), and the binary carries no version string yet.
-Closing the gap properly means uploading `bin/tsk` from `Test` and downloading it
-in `Release`.
+A tag whose commit has no successful CI run is a **red**, never a rebuild: a
+published binary the gate never executed is exactly what this job exists to
+prevent. The cost of that rule is honesty in the other direction too — a run whose
+artifact has expired (90-day retention, `actions: read` needed) fails instead of
+silently shipping something else.
 
 ### `Mutation` — a job of `ci.yml`, non-draft PRs only
 

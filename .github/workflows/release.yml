@@ -1,12 +1,13 @@
 name: Release
 
-# The CD half of the pipeline: a tag is the only way to publish an artifact, and
-# the artifact is built HERE, from the tagged commit, with no untagged source.
+# The CD half of the pipeline. A tag is the only way to publish, and NOTHING is
+# rebuilt here: the job downloads the `tsk-dist` artifact of the CI run that passed
+# on the tagged commit, checks its checksums, repackages those exact bytes under
+# the versioned names and publishes them. What ships is what the gate tested.
 #
-# Known gap, stated instead of hidden: this is a rebuild, not a promotion of the
-# binary the CI run tested. Closing it needs the tested binary uploaded as an
-# artifact and downloaded here; the source and the flags are identical, which makes
-# the rebuild reproducible enough for a Go CLI with no cgo.
+# A tag whose commit has no successful CI run is a red, never a rebuild: a
+# published binary that no Test job ever executed is the thing this job exists to
+# prevent.
 on:
   push:
     tags: ['v*']
@@ -16,7 +17,7 @@ on:
         description: Existing tag to release (must already be pushed)
         required: true
 
-# Least privilege by default; the Release job needs to write the release only.
+# Least privilege by default; the Release job writes a release and reads actions.
 permissions:
   contents: read
 
@@ -31,6 +32,7 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: write
+      actions: read
     env:
       TAG: ${{ inputs.tag || github.ref_name }}
     steps:
@@ -39,39 +41,56 @@ jobs:
         with:
           # Full history: the tag must be proven reachable from the default branch.
           fetch-depth: 0
-      - name: Set up Go
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: true
-          cache-dependency-path: go.sum
 
       # A tag on an unmerged commit would publish code that never passed the gate.
       - name: Tag is on the default branch
         run: |
           set -euo pipefail
           git fetch --no-tags origin "${{ github.event.repository.default_branch }}"
-          if ! git merge-base --is-ancestor "refs/tags/$TAG" "FETCH_HEAD"; then
+          if ! git merge-base --is-ancestor "refs/tags/$TAG" FETCH_HEAD; then
             echo "::error::$TAG is not reachable from ${{ github.event.repository.default_branch }}; refusing to publish"
             exit 1
           fi
 
-      # Cross-compiled and static: modernc.org/sqlite is pure Go, so CGO stays off
-      # and one runner can produce every target.
-      - name: Build release artifacts
+      # Promotion, not rebuild: locate the successful CI run of this exact commit
+      # and pull the artifact it produced.
+      - name: Fetch the artifact CI tested
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mkdir -p dist
-          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
-            os="${target%%/*}"
-            arch="${target##*/}"
-            out="dist/tsk_${TAG}_${os}_${arch}"
-            echo "building $out"
-            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" \
-              go build -trimpath -ldflags '-s -w' -o "$out" ./cmd/tsk
-            tar -czf "$out.tar.gz" -C dist "$(basename "$out")"
+          commit="$(git rev-parse "refs/tags/$TAG^{commit}")"
+          echo "tagged commit: $commit"
+          run_id="$(gh run list --workflow ci.yml --commit "$commit" --limit 50 \
+            --json databaseId,conclusion \
+            --jq '[.[] | select(.conclusion == "success")][0].databaseId')"
+          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
+            echo "::error::no successful CI run for $commit; refusing to publish an artifact that never passed the gate"
+            exit 1
+          fi
+          echo "downloading tsk-dist from run $run_id"
+          gh run download "$run_id" --name tsk-dist --dir dist
+          ls -l dist
+          cd dist && sha256sum -c checksums.txt
+
+      # Versioned names around the SAME bytes: the archive holds the tested binary,
+      # renamed to `tsk` so a user unpacks a program and not a target triple.
+      - name: Package
+        run: |
+          set -euo pipefail
+          cd dist
+          for f in tsk_linux_amd64 tsk_linux_arm64 tsk_darwin_amd64 tsk_darwin_arm64; do
+            [ -f "$f" ] || { echo "::error::the artifact is missing $f"; exit 1; }
+            target="${f#tsk_}"
+            os="${target%%_*}"
+            arch="${target##*_}"
+            stage="$(mktemp -d)"
+            cp "$f" "$stage/tsk"
+            chmod +x "$stage/tsk"
+            tar -czf "tsk_${TAG}_${os}_${arch}.tar.gz" -C "$stage" tsk
+            rm -rf "$stage"
           done
-          cd dist && sha256sum ./*.tar.gz > checksums.txt
+          sha256sum ./*.tar.gz > checksums.txt
           cat checksums.txt
 
       # Refuses to overwrite: a published version is immutable.
