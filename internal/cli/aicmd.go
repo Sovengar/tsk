@@ -121,18 +121,17 @@ func cmdAddAI(args []string, load func() *db.DB) {
 	database := load()
 	defer closeDB(database)
 
-
 	// ai.model may be a category name (`dumb`, `free`, ...) from the operator's
 	// Pi catalog; resolve it to the physical model before the harness sees it.
 	model, thinking := aiResolveModel(cfg.AI.Model, cfg.AI.Thinking)
 
 	job := aiJob{
-		Harness:         cfg.AI.HarnessName(),
-		Model:           model,
-		Thinking:        thinking,
-		Notify:          cfg.AI.NotifyEnabled(),
-		Path:            path,
-		Status:          status,
+		Harness:  cfg.AI.HarnessName(),
+		Model:    model,
+		Thinking: thinking,
+		Notify:   cfg.AI.NotifyEnabled(),
+		Path:     path,
+		Status:   status,
 	}
 	job.Workdir, job.Projects, job.Assignees = aiState(database, project)
 	// An explicit --assignee becomes the fallback the spec inherits when the

@@ -17,10 +17,10 @@ const (
 
 // Task represents a task in a project.
 type Task struct {
-	ID          int64    `json:"id"`
-	ProjectID   int64    `json:"project_id"`
-	ProjectName string   `json:"project,omitempty"`
-	ProjectPath string   `json:"-"`
+	ID          int64  `json:"id"`
+	ProjectID   int64  `json:"project_id"`
+	ProjectName string `json:"project,omitempty"`
+	ProjectPath string `json:"-"`
 	// Path is the task's own working directory. Empty means "inherit the
 	// project path": the effective directory resolves with ResolveDir.
 	Path        string   `json:"path,omitempty"`

@@ -183,7 +183,8 @@ func TestProjectUpdate(t *testing.T) {
 	wantError(t, "project", "update", "api-v2", "--workflow", "no,duplicates,no")
 }
 
-func TestProjectArchiveLifecycle(t *testing.T) {	withTempDB(t)
+func TestProjectArchiveLifecycle(t *testing.T) {
+	withTempDB(t)
 	seed(t, "api")
 	runJSON(t, "project", "archive", "api")
 

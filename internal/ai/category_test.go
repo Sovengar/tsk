@@ -142,14 +142,14 @@ func TestResolveModelWithoutAnAgentDir(t *testing.T) {
 
 func TestIsModelID(t *testing.T) {
 	cases := map[string]bool{
-		"p/m":     true,
-		"p/":      false,
-		"/m":      false,
-		"pm":      false,
-		" /m":     false,
-		"p/ ":     false,
-		"p/q/r":   true,
-		"":        false,
+		"p/m":   true,
+		"p/":    false,
+		"/m":    false,
+		"pm":    false,
+		" /m":   false,
+		"p/ ":   false,
+		"p/q/r": true,
+		"":      false,
 	}
 	for value, want := range cases {
 		if got := isModelID(value); got != want {
