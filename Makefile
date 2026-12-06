@@ -3,6 +3,8 @@ PREFIX  ?= $(HOME)/.local
 BINDIR  := $(PREFIX)/bin
 PKG     := ./cmd/tsk
 MUTATE_BASE ?= main
+# Pinned like the linter: an unpinned scanner silently changes what it reports.
+GOVULNCHECK_VERSION := v1.10.0
 
 # Mutation gate scope. Only packages with real test coverage are gated. cmd/ is the
 # entry point and has no logic of its own, so it stays out; everything else is in.
@@ -17,18 +19,38 @@ MUTATE_BASE ?= main
 # went away -- rather than tests alone.
 MUTATE_EXCLUDE ?= cmd/
 
-.PHONY: all test lint check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push init watch-ci
+.PHONY: all test vet fmt-check lint vuln check build install uninstall clean overdue mutate mutate-diff coverage coverage-check smoke pre-push init watch-ci
 
 all: test build
 
-test:
+# Vet is its own target so `check` can run it BEFORE the linter, in the CI order;
+# `test` keeps it as a prerequisite so a bare `make test` still vets.
+vet:
 	go vet ./...
+
+test: vet
 	go test -race -count=1 ./...
 
 lint:
 	go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run
 
-# One-shot local gate: build + lint + test + acceptance smoke.
+# Formatting only: no network, no typecheck, no module download. Answers in about a
+# second, which is why it runs FIRST in check, pre-push and CI: a formatting break
+# gets named before the linter's slower failure, and a linter, toolchain or network
+# break cannot hide it. It is deliberately NOT a prerequisite of `lint`: a lint
+# failure must never be what a formatting problem looks like.
+# The logic lives in scripts/fmt-check.sh so that check, pre-push and CI run the same
+# code and no copy can drift.
+fmt-check:
+	@scripts/fmt-check.sh
+
+# Dependency vulnerability scan, pinned in GOVULNCHECK_VERSION above. It needs the
+# network and the vulnerability database, so it runs after the linter and before the
+# suite: its own red, never a red that hides something else.
+vuln:
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
+# One-shot local gate: fmt-check + build + lint + vuln + test + acceptance smoke.
 # `check` never installs anything: `build` compiles into the repo-local bin/
 # directory and the trailing `go build ./...` is a full-tree compile gate. The
 # latter is kept in addition to `build` because `build` only compiles the main
@@ -37,7 +59,10 @@ lint:
 #
 # `smoke` is the acceptance stage: the same binary in a throwaway XDG tree,
 # asserting the CLI contract. CI runs the same script in the `Test` job.
-check: build lint test smoke
+#
+# The order is the CI order and it does not vary between check and pre-push:
+# fmt-check -> build/vet -> lint -> vuln -> test -> smoke -> coverage gate.
+check: fmt-check build vet lint vuln test smoke
 	go build ./...
 
 # Acceptance stage on the built artifact. Never compiles anything itself.
@@ -46,21 +71,25 @@ smoke: build
 
 # The local mirror of the CI commit stage, meant to run BEFORE `git push`.
 #
-# Same stages, same order, same tools as .github/workflows/ci.yml: build the
-# artifact, vet, lint, run the whole suite ONCE with the race detector and an
-# atomic coverage profile (so there is no second test run for coverage), smoke the
+# Same stages, same order, same tools as .github/workflows/ci.yml: fmt-check, build
+# the artifact, vet, lint, vuln, run the whole suite ONCE with the race detector and
+# an atomic coverage profile (so there is no second test run for coverage), smoke the
 # built binary, then gate the diff coverage. If this is green locally, the push
 # should be green; a red one is cheaper here than in CI and never reaches `main`.
 #
 # Deliberately NOT included: `mutation` (25m in CI, run it manually with
 # `make mutate-diff` when the change touches logic worth attacking).
 pre-push:
+	@echo "==> fmt-check"
+	@scripts/fmt-check.sh
 	@echo "==> build"
 	@go build -o bin/$(BINARY) $(PKG)
 	@go build ./...
 	@echo "==> vet + lint"
 	@go vet ./...
 	@go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest run
+	@echo "==> vuln"
+	@go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
 	@echo "==> test (race + coverage profile)"
 	@go test -race -count=1 -covermode=atomic -coverprofile=$(COVER_PROFILE) ./...
 	@echo "==> acceptance smoke"

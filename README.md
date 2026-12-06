@@ -191,16 +191,24 @@ A malformed config does not break anything: defaults are applied.
 
 ## Development
 
-`make check` is the local equivalent of the `Lint`/`Test` gates (`Mutation` is
-`make mutate-diff`, the coverage gate is `make coverage-check`):
+`make check` is the local equivalent of the `Lint`/`Test`/`Vuln` jobs
+(`Mutation` is `make mutate-diff`, the coverage gate is `make coverage-check`). The
+order is fixed and identical in `check` and `pre-push`: fmt-check, build/vet, lint,
+vuln, test, smoke, coverage gate:
 
 ```bash
-make check   # golangci-lint + go vet + go test -race + go build ./... (never installs)
-make test    # go vet + go test -race -count=1 ./...
-make lint    # golangci-lint latest (via go run)
-make build   # compiles to bin/tsk (local repo artifact)
-make install # installs to ~/.local/bin/tsk ($(PREFIX) by default)
+make check      # fmt-check + golangci-lint + govulncheck + go vet + go test -race + smoke (never installs)
+make fmt-check  # gofmt over tracked AND untracked Go files (no network, ~1s)
+make vuln       # govulncheck, pinned in the Makefile (needs the network)
+make test       # go vet + go test -race -count=1 ./...
+make lint       # golangci-lint latest (via go run)
+make build      # compiles to bin/tsk (local repo artifact)
+make install    # installs to ~/.local/bin/tsk ($(PREFIX) by default)
 ```
+
+In CI, `Lint` runs `make fmt-check` before `make lint`, and `Vuln` is a separate
+job. It is deliberately **not** a required check: the scan needs the network, so a
+vulnerability-database outage must not block a PR.
 
 Architecture: `cmd/tsk` (entry point), `internal/cli` (subcommands and JSON
 output), `internal/config` (TOML + XDG paths), `internal/db` (SQLite, WAL,

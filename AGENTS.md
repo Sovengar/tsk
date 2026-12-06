@@ -24,8 +24,10 @@ make install        # installs to $(PREFIX)/bin/tsk (default ~/.local/bin/tsk)
 make uninstall      # uninstalls from $(PREFIX)/bin/tsk
 make test           # go vet + go test
 make all            # test + build
-make check          # build + lint + test + smoke (local gate = CI, never installs)
+make check          # fmt-check + build + lint + vuln + test + smoke (local gate = CI, never installs)
 make pre-push       # the CI commit stage, on demand (the pre-push hook is opt-in)
+make fmt-check      # gofmt over tracked AND untracked Go files (no network)
+make vuln           # govulncheck, pinned in the Makefile (needs the network)
 ```
 
 ```bash
@@ -64,6 +66,9 @@ working on tsk; a feature absent from it does not exist for them.
 One pipeline (`ci.yml`), one release workflow (`release.yml`), three required
 checks: `Lint`, `Test` and `Mutation`. No `paths` filters: a skipped workflow
 leaves its required checks stuck pending and blocks every PR that skips it.
+`Vuln` is a fourth job that deliberately is **not** a required check: it reaches the
+vulnerability database over the network, and a checker that depends on the internet
+is not a gate.
 
 ### `CI` (`.github/workflows/ci.yml`) — every commit on every branch, and every PR
 
@@ -71,7 +76,15 @@ One file, one trigger set, no "fast" twin. A push to a branch with no PR gets th
 exact signal a push to a branch with one gets; the PR event adds only the stages
 too slow for a bare push. All jobs on `ubuntu-24.04`.
 
-- **`Lint`** — `make lint` (golangci-lint **latest**, resolved by the `Makefile`).
+- **`Lint`** — `make fmt-check` **first**, then `make lint` (golangci-lint
+  **latest**, resolved by the `Makefile`). Formatting runs first because it takes a
+  second, needs no network and no typecheck: a formatting break is named before the
+  linter can fail for an unrelated reason, and a linter, toolchain or network break
+  cannot hide it. `fmt-check` is its own target, never a prerequisite of `lint`.
+- **`Vuln`** — `make vuln` (`govulncheck`, version pinned in the `Makefile`).
+  A separate job on purpose: the scan needs the network, so a database outage must
+  not red `Lint` and hide the formatting result. For the same reason it is not a
+  required check.
 - **`Test`** — the whole commit stage, in this order:
   1. **`Build artifact`** → `make build` produces `bin/tsk` **first**. Everything
      downstream tests that file, so a green `Test` means the artifact works, not
@@ -97,9 +110,11 @@ too slow for a bare push. All jobs on `ubuntu-24.04`.
 
 ### Before you push: `make pre-push` (after `make init`)
 
-The CI commit stage, run locally: build, `go vet`, lint, the whole suite **once**
-with `-race` and an atomic coverage profile, the acceptance smoke on the built
-binary, then the diff-coverage gate. Same stages and same order as `ci.yml`, so a
+The CI commit stage, run locally, in the CI order: `fmt-check`, build,
+`go vet`, lint, vuln, the whole suite **once** with `-race` and an atomic coverage
+profile, the acceptance smoke on the built binary, then the diff-coverage gate.
+`make check` runs the same stages in the same order (minus the coverage gate, which
+needs the profile `pre-push` produces). Same stages and same order as `ci.yml`, so a
 green local run means the push should be green; a red one is cheaper here and never
 reaches `main`. It deliberately skips `Mutation` (25m in CI): that gate already
 looks only at the diff, so an old survivor cannot block a change and there is no
@@ -179,6 +194,7 @@ required check.
 
 `main` is protected by the **`protect-main`** ruleset: requires a PR with
 `Lint`, `Test` and `Mutation` green, and blocks force-push and branch deletion.
+`Vuln` is not in that list: it needs the network and reports without gating.
 `Build` is not a check: it is a step of `Test`, which keeps the artifact the smoke
 exercises identical to the artifact the gate covers. The admin role bypass is deliberate
 (owner escape hatch): an admin can merge a red PR or force-push, so the gate is
